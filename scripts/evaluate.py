@@ -11,6 +11,7 @@ import numpy as np
 from tsp_rl.baselines import RandomPolicy, TwoOptPolicy, VNDPolicy
 from tsp_rl.environment import TSPEnv
 from tsp_rl.instances import generate_instance
+from tsp_rl.operators import OPERATORS
 from tsp_rl.reference import ReferenceCache, coordinate_key
 
 FIELDNAMES = (
@@ -30,6 +31,15 @@ FIELDNAMES = (
     "elapsed_seconds",
     "operator",
     "applied",
+)
+PILOT_FIELDS = (
+    "split",
+    "size",
+    "instance",
+    "method",
+    "first_local_optimum_iteration",
+    "reached_within_budget",
+    "final_gap_percent",
 )
 
 
@@ -94,6 +104,25 @@ def evaluate_episode(
     return rows
 
 
+def first_local_optimum_iteration(rows: list[dict], method: str) -> int | None:
+    """Find the first step proving no move improves the current tour."""
+    if method == "2opt":
+        required = {"2opt"}
+    elif method in ("random", "vnd"):
+        required = set(OPERATORS)
+    else:
+        raise ValueError(f"No local-optimum rule for method: {method}")
+    failed: set[str] = set()
+    for row in rows:
+        if row["applied"]:
+            failed.clear()
+        else:
+            failed.add(row["operator"])
+            if required <= failed:
+                return row["iteration"]
+    return None
+
+
 def main() -> None:
     """Write per-instance, per-iteration results to CSV."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -107,9 +136,19 @@ def main() -> None:
     parser.add_argument("--training-seed", type=int, help="Seed used for the DQN model")
     parser.add_argument("--output", type=Path)
     parser.add_argument(
+        "--pilot-summary",
+        type=Path,
+        help="Write local-optimum counts for validation baselines",
+    )
+    parser.add_argument(
         "--reference-cache", type=Path, default=Path("results/references.csv")
     )
     args = parser.parse_args()
+    if args.pilot_summary is not None:
+        if args.split != "validation" or any(
+            method not in ("2opt", "random", "vnd") for method in args.methods
+        ):
+            parser.error("--pilot-summary requires validation baseline methods")
     with args.config.open("rb") as handle:
         config = tomllib.load(handle)["experiment"]
     count = (
@@ -129,6 +168,7 @@ def main() -> None:
     output = args.output or Path(f"results/{args.split}.csv")
     output.parent.mkdir(parents=True, exist_ok=True)
     cache = ReferenceCache(args.reference_cache, config["reference_solution_limit"])
+    pilot_rows = []
     with output.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDNAMES)
         writer.writeheader()
@@ -144,14 +184,15 @@ def main() -> None:
                             (config[f"{args.split}_seed"], size, index, 9001)
                         )
                     )
-                    for row in evaluate_episode(
+                    episode_rows = evaluate_episode(
                         coordinates,
                         method,
                         reference_length,
                         config["budget"],
                         rng,
                         model,
-                    ):
+                    )
+                    for row in episode_rows:
                         writer.writerow(
                             {
                                 "split": args.split,
@@ -165,6 +206,25 @@ def main() -> None:
                                 **row,
                             }
                         )
+                    if args.pilot_summary is not None:
+                        optimum = first_local_optimum_iteration(episode_rows, method)
+                        pilot_rows.append(
+                            {
+                                "split": args.split,
+                                "size": size,
+                                "instance": index,
+                                "method": method,
+                                "first_local_optimum_iteration": optimum,
+                                "reached_within_budget": optimum is not None,
+                                "final_gap_percent": episode_rows[-1]["gap_percent"],
+                            }
+                        )
+    if args.pilot_summary is not None:
+        args.pilot_summary.parent.mkdir(parents=True, exist_ok=True)
+        with args.pilot_summary.open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=PILOT_FIELDS)
+            writer.writeheader()
+            writer.writerows(pilot_rows)
 
 
 if __name__ == "__main__":
