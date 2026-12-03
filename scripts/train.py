@@ -20,35 +20,33 @@ class ValidationCallback(BaseCallback):
     """Save a checkpoint whenever mean validation gap improves."""
 
     def __init__(
-        self, config: dict, interval: int, model_path: Path, cache: ReferenceCache
+        self,
+        cases: list[tuple[np.ndarray, float]],
+        budget: int,
+        interval: int,
+        model_path: Path,
     ):
         super().__init__()
-        self.config = config
+        self.cases = cases
+        self.budget = budget
         self.interval = interval
         self.model_path = model_path
-        self.cache = cache
         self.best_gap = float("inf")
         self.scores: list[tuple[int, float]] = []
 
     def validate(self) -> float:
         """Evaluate on fixed validation instances, never on test instances."""
         gaps = []
-        for size in self.config["test_sizes"]:
-            for index in range(self.config["validation_instances_per_size"]):
-                coordinates = instance_coordinates(
-                    size, index, self.config["validation_seed"]
-                )
-                reference_length, _ = self.cache.get(coordinates)
-                rng = np.random.default_rng(0)
-                rows = evaluate_episode(
-                    coordinates,
-                    "dqn",
-                    reference_length,
-                    self.config["budget"],
-                    rng,
-                    self.model,
-                )
-                gaps.append(rows[-1]["gap_percent"])
+        for coordinates, reference_length in self.cases:
+            rows = evaluate_episode(
+                coordinates,
+                "dqn",
+                reference_length,
+                self.budget,
+                np.random.default_rng(0),
+                self.model,
+            )
+            gaps.append(rows[-1]["gap_percent"])
         mean_gap = float(np.mean(gaps))
         self.scores.append((self.num_timesteps, mean_gap))
         if mean_gap < self.best_gap:
@@ -60,6 +58,19 @@ class ValidationCallback(BaseCallback):
         if self.num_timesteps % self.interval == 0:
             self.validate()
         return True
+
+
+def validation_cases(
+    config: dict, cache: ReferenceCache
+) -> list[tuple[np.ndarray, float]]:
+    """Prepare fixed validation instances and references before timing training."""
+    cases = []
+    for size in config["test_sizes"]:
+        for index in range(config["validation_instances_per_size"]):
+            coordinates = instance_coordinates(size, index, config["validation_seed"])
+            reference_length, _ = cache.get(coordinates)
+            cases.append((coordinates, reference_length))
+    return cases
 
 
 def main() -> None:
@@ -79,6 +90,9 @@ def main() -> None:
         parser.error("--seed must be listed in training_seeds")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
+    cache = ReferenceCache(args.reference_cache, experiment["reference_solution_limit"])
+    cases = validation_cases(experiment, cache)
+    start = time.perf_counter()
     env = TSPEnv(
         tuple(range(experiment["train_min_size"], experiment["train_max_size"] + 1)),
         experiment["budget"],
@@ -98,14 +112,12 @@ def main() -> None:
         exploration_fraction=dqn["exploration_fraction"],
         exploration_final_eps=dqn["exploration_final_eps"],
     )
-    cache = ReferenceCache(args.reference_cache, experiment["reference_solution_limit"])
     callback = ValidationCallback(
-        experiment,
+        cases,
+        experiment["budget"],
         dqn["validation_every_steps"],
         args.output_dir / f"dqn_seed_{args.seed}",
-        cache,
     )
-    start = time.perf_counter()
     model.learn(total_timesteps=dqn["training_steps"], callback=callback)
     if not callback.scores or callback.scores[-1][0] != model.num_timesteps:
         callback.validate()
