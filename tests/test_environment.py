@@ -1,0 +1,44 @@
+"""Finite-horizon and reproducibility checks for the shared environment."""
+
+import numpy as np
+import pytest
+
+from tsp_rl.environment import TSPEnv
+
+
+def test_episode_budget_reward_and_termination():
+    """An episode uses every step and rewards telescope to total gain."""
+    env = TSPEnv(sizes=(8,), budget=200)
+    _, initial = env.reset(seed=7)
+    rewards = []
+    for step in range(200):
+        observation, reward, terminated, truncated, info = env.step(step % 3)
+        rewards.append(reward)
+        assert terminated == (step == 199)
+        assert not truncated
+        assert observation[-1] == pytest.approx((199 - step) / 200)
+    assert sum(rewards) == pytest.approx(initial["length"] - info["length"])
+    with pytest.raises(RuntimeError):
+        env.step(0)
+
+
+def test_no_op_and_seed_reproducibility():
+    """Repeated seeded episodes match and failed moves keep the tour."""
+    episodes = []
+    for _ in range(2):
+        env = TSPEnv(sizes=(8,), budget=200)
+        initial_observation, initial = env.reset(seed=11)
+        records = [(initial_observation.copy(), initial["tour"].copy())]
+        previous_tour = initial["tour"]
+        for _ in range(200):
+            observation, reward, _, _, info = env.step(0)
+            if not info["applied"]:
+                assert reward == 0
+                np.testing.assert_array_equal(info["tour"], previous_tour)
+            records.append((observation.copy(), info["tour"].copy()))
+            previous_tour = info["tour"]
+        assert not records[-1][0][1]  # A failed 2-opt has zero last gain.
+        episodes.append(records)
+    for left, right in zip(*episodes, strict=True):
+        np.testing.assert_array_equal(left[0], right[0])
+        np.testing.assert_array_equal(left[1], right[1])
