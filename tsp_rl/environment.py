@@ -82,7 +82,8 @@ class TSPEnv(gym.Env):
         index = int(action)
         move = best_move(OPERATORS[index], self.tour, self.distances)
         previous_length = self.length
-        if move.gain > TOLERANCE:
+        applied = move.gain > TOLERANCE
+        if applied:
             self.tour = apply_move(self.tour, move)
             self.length = tour_length(self.tour, self.distances)
         reward = previous_length - self.length
@@ -100,7 +101,7 @@ class TSPEnv(gym.Env):
                 "length": self.length,
                 "tour": self.tour.copy(),
                 "evaluated_moves": move.evaluated,
-                "applied": reward > TOLERANCE,
+                "applied": applied,
                 "operator": move.operator,
             },
         )

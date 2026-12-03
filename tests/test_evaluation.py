@@ -5,7 +5,12 @@ import sys
 import numpy as np
 import pytest
 
-from scripts.evaluate import evaluate_episode, instance_coordinates, main
+from scripts.evaluate import (
+    evaluate_episode,
+    first_local_optimum_iteration,
+    instance_coordinates,
+    main,
+)
 from tsp_rl.instances import distance_matrix, nearest_neighbor_tour, tour_length
 from tsp_rl.reference import solve_reference
 
@@ -48,3 +53,18 @@ def test_zero_instance_override_is_rejected(tmp_path, monkeypatch):
     )
     with pytest.raises(SystemExit, match="2"):
         main()
+
+
+def test_local_optimum_requires_all_relevant_failed_neighborhoods():
+    """An improvement clears failures observed on the previous tour."""
+    rows = [
+        {"iteration": 1, "operator": "2opt", "applied": False},
+        {"iteration": 2, "operator": "swap", "applied": False},
+        {"iteration": 3, "operator": "relocate", "applied": True},
+        {"iteration": 4, "operator": "relocate", "applied": False},
+        {"iteration": 5, "operator": "2opt", "applied": False},
+        {"iteration": 6, "operator": "swap", "applied": False},
+    ]
+    assert first_local_optimum_iteration(rows, "random") == 6
+    assert first_local_optimum_iteration(rows[:5], "random") is None
+    assert first_local_optimum_iteration(rows, "2opt") == 1

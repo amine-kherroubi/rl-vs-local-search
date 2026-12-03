@@ -32,7 +32,9 @@ Scripts run from the repository root:
 
 ```bash
 # Short validation pilot for baseline behavior and runtime
-python -m scripts.evaluate --split validation --instances 3 --output results/validation_pilot.csv
+python -m scripts.evaluate --split validation --instances 3 \
+  --output results/validation_pilot.csv \
+  --pilot-summary results/validation_pilot_summary.csv
 
 # Full baseline evaluation (100 instances at each of 20, 35, and 50 cities)
 python -m scripts.evaluate --split test --output results/test_baselines.csv
@@ -57,6 +59,10 @@ whether it improved. The report script checks instance identity and complete
 episodes before combining result CSVs. OR-Tools tours are cached in
 `results/references.csv` by exact city coordinates and solution limit. The gap
 uses the floating-point length of the OR-Tools tour; negative gaps are valid.
+The validation pilot summary records the first iteration at which 2-opt fails
+to improve, or all three neighborhoods have failed without an intervening
+improvement for random selection and VND. An empty iteration means the pilot
+did not establish a local optimum within the budget.
 Training prepares validation references before its timer, then saves the best
 validation checkpoint and a validation-score CSV. These commands may take
 substantial time on a laptop. No training or full evaluation has been run as

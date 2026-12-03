@@ -3,7 +3,9 @@
 import numpy as np
 import pytest
 
+import tsp_rl.environment as environment_module
 from tsp_rl.environment import TSPEnv
+from tsp_rl.operators import TOLERANCE, Move
 
 
 def test_episode_budget_reward_and_termination():
@@ -42,3 +44,25 @@ def test_no_op_and_seed_reproducibility():
     for left, right in zip(*episodes, strict=True):
         np.testing.assert_array_equal(left[0], right[0])
         np.testing.assert_array_equal(left[1], right[1])
+
+
+def test_applied_records_the_move_not_rounded_reward(monkeypatch):
+    """A changed tour is marked applied even near the numerical threshold."""
+    env = TSPEnv(sizes=(4,), budget=1)
+    env.reset(seed=3)
+    initial_length = env.length
+    original_tour = env.tour.copy()
+    monkeypatch.setattr(
+        environment_module,
+        "best_move",
+        lambda *args: Move("2opt", 0, 2, TOLERANCE * 1.1, 2),
+    )
+    monkeypatch.setattr(
+        environment_module,
+        "tour_length",
+        lambda *args: initial_length - TOLERANCE / 2,
+    )
+    _, reward, _, _, info = env.step(0)
+    assert info["applied"]
+    assert 0 < reward < TOLERANCE
+    assert not np.array_equal(info["tour"], original_tour)
