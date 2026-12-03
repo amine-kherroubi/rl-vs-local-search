@@ -1,1 +1,82 @@
-# rl-vs-local-search
+# RL operator selection vs. local search on TSP
+
+First working implementation of the experiment in [PLAN.md](PLAN.md). All methods
+use one Gymnasium environment. An iteration selects one operator, evaluates its
+whole neighborhood, and applies only a move that improves tour length by more
+than `1e-9`. A failed move is a no-op that still spends the iteration. Episodes
+last exactly 200 iterations. The final step is terminal because remaining time
+is part of the observation.
+
+## Setup
+
+Use Python 3.11 or newer on a CPU laptop. From the repository root:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+pytest -q
+ruff check .
+ruff format --check .
+```
+
+Dependencies are pinned in `requirements.txt`. On Linux x86-64, this installs
+the CPU-only PyTorch wheel; no GPU is needed.
+
+## Reproduce the experiment
+
+All seeds, the 200-step budget, validation frequency, DQN hyperparameters and
+OR-Tools solution limit are in `configs/experiment.toml`. Instance seeds are
+separate for validation and test. The test split is only for final evaluation.
+Scripts run from the repository root:
+
+```bash
+# Short validation pilot for baseline behavior and runtime
+python -m scripts.evaluate --split validation --instances 3 --output results/validation_pilot.csv
+
+# Full baseline evaluation (100 instances at each of 20, 35, and 50 cities)
+python -m scripts.evaluate --split test --output results/test_baselines.csv
+
+# Train one configured DQN seed; repeat for the five seeds in the config
+python -m scripts.train --seed 101
+
+# Evaluate the selected checkpoint on the same test instances
+python -m scripts.evaluate --split test --methods dqn \
+  --model results/models/dqn_seed_101.zip --training-seed 101 \
+  --output results/test_dqn_seed_101.csv
+
+# After all five DQN test CSVs exist, regenerate the report tables and figures
+python -m scripts.make_report_assets \
+  results/test_baselines.csv results/test_dqn_seed_*.csv
+```
+
+`evaluate.py` writes one row per instance and iteration with tour length, gap
+to OR-Tools, candidate moves evaluated, cumulative candidate moves, elapsed
+episode time, operator and whether it improved. OR-Tools tours are cached in
+`results/references.csv` by exact city coordinates and solution limit. The gap
+uses the floating-point length of the OR-Tools tour; negative gaps are valid.
+Training saves the best validation checkpoint and a validation-score CSV. These
+commands may take substantial time on a laptop. No training or full evaluation
+has been run as part of this initial implementation.
+
+## Working decisions from PLAN.md
+
+- Main comparison: DQN versus best-improvement 2-opt, using the same instances,
+  nearest-neighbor starts from city 0, and 200 iterations. Random operator
+  selection is the control; VND is an extra baseline.
+- Operators: 2-opt, relocate, and swap. Ties use first index order. Each action
+  scans one complete neighborhood and applies its best improving move.
+- State: current length / initial length; each operator's last gain and its
+  gain over the last ten iterations, both / initial length; iterations left /
+  200. Reward is the unscaled reduction in tour length, with discount `γ = 1`.
+- Instances: uniform points in `[0, 1]²`. Training draws sizes uniformly from
+  20 through 50. Test sizes are 20, 35, and 50, with 100 fixed instances each.
+- Reference: OR-Tools `PATH_CHEAPEST_ARC` followed by guided local search, using
+  distances rounded after multiplying by one million and a fixed solution
+  limit. It is a reference, not a proven optimum.
+- Checkpoints are selected by mean validation gap. Training seeds are separate;
+  no hyperparameter is tuned on test instances.
+
+These settings were approved for the first working version. The team still
+needs to supply roles and a week plan. Training runs require a separate
+go-ahead.

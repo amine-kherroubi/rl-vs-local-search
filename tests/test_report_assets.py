@@ -1,0 +1,71 @@
+"""Check that report decisions use paired instance gaps."""
+
+import pandas as pd
+import pytest
+
+from scripts.make_report_assets import build_assets
+
+
+def test_paired_comparisons_and_incomplete_data(tmp_path):
+    """Average agent seeds per instance before comparing with baselines."""
+    rows = []
+    gaps = {
+        (0, "2opt", -1): 10.0,
+        (1, "2opt", -1): 20.0,
+        (0, "random", -1): 12.0,
+        (1, "random", -1): 22.0,
+        (0, "dqn", 1): 6.0,
+        (0, "dqn", 2): 8.0,
+        (1, "dqn", 1): 16.0,
+        (1, "dqn", 2): 18.0,
+    }
+    for (instance, method, seed), gap in gaps.items():
+        for iteration in (1, 2):
+            rows.append(
+                {
+                    "split": "test",
+                    "size": 4,
+                    "instance": instance,
+                    "method": method,
+                    "training_seed": seed,
+                    "iteration": iteration,
+                    "gap_percent": gap,
+                    "elapsed_seconds": 0.1,
+                    "cumulative_evaluated_moves": iteration * 2,
+                    "operator": "2opt",
+                }
+            )
+    input_path = tmp_path / "test.csv"
+    pd.DataFrame(rows).to_csv(input_path, index=False)
+    training_dir = tmp_path / "models"
+    training_dir.mkdir()
+    for seed in (1, 2):
+        pd.DataFrame([{"training_seconds": seed * 10}]).to_csv(
+            training_dir / f"dqn_seed_{seed}_validation.csv", index=False
+        )
+    config = {
+        "budget": 2,
+        "test_sizes": [4],
+        "test_instances_per_size": 2,
+        "training_seeds": [1, 2],
+        "bootstrap_seed": 3,
+        "bootstrap_samples": 100,
+    }
+    output = tmp_path / "assets"
+    build_assets([input_path], output, config, training_dir)
+    comparisons = pd.read_csv(output / "paired_comparisons.csv")
+    assert comparisons.loc[comparisons["hypothesis"] == "H1", "mean_difference"].iloc[
+        0
+    ] == pytest.approx(-3.0)
+    assert comparisons.loc[comparisons["hypothesis"] == "H2", "mean_difference"].iloc[
+        0
+    ] == pytest.approx(-5.0)
+    assert comparisons["supported"].all()
+    resources = pd.read_csv(output / "resource_summary.csv")
+    assert resources.loc[resources["method"] == "dqn", "mean_training_seconds"].iloc[
+        0
+    ] == pytest.approx(15.0)
+    with pytest.raises(ValueError, match="Incomplete DQN seed"):
+        build_assets(
+            [input_path], output, {**config, "training_seeds": [1, 2, 3]}, training_dir
+        )

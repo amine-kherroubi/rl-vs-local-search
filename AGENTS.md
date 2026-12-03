@@ -37,6 +37,9 @@ Everything must run on a laptop without a GPU.
 
 - Tests: `pytest -q`
 - Lint and format: `ruff check . && ruff format .`
+- Train one DQN seed: `python -m scripts.train --seed 101`
+- Evaluate: `python -m scripts.evaluate --split test --output results/test_baselines.csv`
+- Report assets: `python -m scripts.make_report_assets results/test_baselines.csv results/test_dqn_seed_*.csv`
 - Add each new script here and in the README.
 
 ## Code

@@ -1,0 +1,123 @@
+"""Train one DQN seed and select its best validation checkpoint."""
+
+import argparse
+import csv
+import time
+import tomllib
+from pathlib import Path
+
+import numpy as np
+import torch
+from stable_baselines3 import DQN
+from stable_baselines3.common.callbacks import BaseCallback
+
+from scripts.evaluate import evaluate_episode, instance_coordinates
+from tsp_rl.environment import TSPEnv
+from tsp_rl.reference import ReferenceCache
+
+
+class ValidationCallback(BaseCallback):
+    """Save a checkpoint whenever mean validation gap improves."""
+
+    def __init__(
+        self, config: dict, interval: int, model_path: Path, cache: ReferenceCache
+    ):
+        super().__init__()
+        self.config = config
+        self.interval = interval
+        self.model_path = model_path
+        self.cache = cache
+        self.best_gap = float("inf")
+        self.scores: list[tuple[int, float]] = []
+
+    def validate(self) -> float:
+        """Evaluate on fixed validation instances, never on test instances."""
+        gaps = []
+        for size in self.config["test_sizes"]:
+            for index in range(self.config["validation_instances_per_size"]):
+                coordinates = instance_coordinates(
+                    size, index, self.config["validation_seed"]
+                )
+                reference_length, _ = self.cache.get(coordinates)
+                rng = np.random.default_rng(0)
+                rows = evaluate_episode(
+                    coordinates,
+                    "dqn",
+                    reference_length,
+                    self.config["budget"],
+                    rng,
+                    self.model,
+                )
+                gaps.append(rows[-1]["gap_percent"])
+        mean_gap = float(np.mean(gaps))
+        self.scores.append((self.num_timesteps, mean_gap))
+        if mean_gap < self.best_gap:
+            self.best_gap = mean_gap
+            self.model.save(self.model_path)
+        return mean_gap
+
+    def _on_step(self) -> bool:
+        if self.num_timesteps % self.interval == 0:
+            self.validate()
+        return True
+
+
+def main() -> None:
+    """Train one configured seed and write validation scores and elapsed time."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=Path("configs/experiment.toml"))
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--output-dir", type=Path, default=Path("results/models"))
+    parser.add_argument(
+        "--reference-cache", type=Path, default=Path("results/references.csv")
+    )
+    args = parser.parse_args()
+    with args.config.open("rb") as handle:
+        config = tomllib.load(handle)
+    experiment, dqn = config["experiment"], config["dqn"]
+    if args.seed not in experiment["training_seeds"]:
+        parser.error("--seed must be listed in training_seeds")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    torch.set_num_threads(1)
+    env = TSPEnv(
+        tuple(range(experiment["train_min_size"], experiment["train_max_size"] + 1)),
+        experiment["budget"],
+    )
+    model = DQN(
+        "MlpPolicy",
+        env,
+        seed=args.seed,
+        device="cpu",
+        verbose=0,
+        gamma=dqn["gamma"],
+        learning_rate=dqn["learning_rate"],
+        buffer_size=dqn["buffer_size"],
+        learning_starts=dqn["learning_starts"],
+        batch_size=dqn["batch_size"],
+        target_update_interval=dqn["target_update_interval"],
+        exploration_fraction=dqn["exploration_fraction"],
+        exploration_final_eps=dqn["exploration_final_eps"],
+    )
+    cache = ReferenceCache(args.reference_cache, experiment["reference_solution_limit"])
+    callback = ValidationCallback(
+        experiment,
+        dqn["validation_every_steps"],
+        args.output_dir / f"dqn_seed_{args.seed}",
+        cache,
+    )
+    start = time.perf_counter()
+    model.learn(total_timesteps=dqn["training_steps"], callback=callback)
+    if not callback.scores or callback.scores[-1][0] != model.num_timesteps:
+        callback.validate()
+    elapsed = time.perf_counter() - start
+    with (args.output_dir / f"dqn_seed_{args.seed}_validation.csv").open(
+        "w", newline=""
+    ) as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("step", "mean_gap_percent", "training_seconds"))
+        for step, gap in callback.scores:
+            writer.writerow((step, gap, elapsed))
+
+
+if __name__ == "__main__":
+    main()
