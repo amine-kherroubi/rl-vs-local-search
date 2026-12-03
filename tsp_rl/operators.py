@@ -7,6 +7,7 @@ import numpy as np
 
 OPERATORS = ("2opt", "relocate", "swap")
 TOLERANCE = 1e-9
+TIE_TOLERANCE = 1e-12
 
 
 @dataclass(frozen=True)
@@ -78,11 +79,19 @@ def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:
     else:
         raise ValueError(f"Unknown operator: {operator}")
 
-    # Equivalent moves can differ by float rounding; preserve index-order ties.
-    index = int(np.flatnonzero(gains >= gains.max() - TOLERANCE)[0])
+    index = _best_index(gains)
     return Move(
         operator, int(first[index]), int(second[index]), float(gains[index]), len(gains)
     )
+
+
+def _best_index(gains: np.ndarray) -> int:
+    """Choose the first numerical tie without masking a real improvement."""
+    maximum = float(gains.max())
+    tied = gains >= maximum - TIE_TOLERANCE
+    if maximum > TOLERANCE:
+        tied &= gains > TOLERANCE
+    return int(np.flatnonzero(tied)[0])
 
 
 def apply_move(tour: np.ndarray, move: Move) -> np.ndarray:
