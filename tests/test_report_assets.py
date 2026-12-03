@@ -26,9 +26,12 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
                     "split": "test",
                     "size": 4,
                     "instance": instance,
+                    "instance_key": f"instance-{instance}",
                     "method": method,
                     "training_seed": seed,
                     "iteration": iteration,
+                    "starting_length": 10.0,
+                    "reference_length": 9.0,
                     "gap_percent": gap,
                     "elapsed_seconds": 0.1,
                     "cumulative_evaluated_moves": iteration * 2,
@@ -69,3 +72,19 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
         build_assets(
             [input_path], output, {**config, "training_seeds": [1, 2, 3]}, training_dir
         )
+
+    mismatched = pd.DataFrame(rows)
+    mismatched.loc[
+        (mismatched["instance"] == 0) & (mismatched["method"] == "dqn"),
+        "instance_key",
+    ] = "different-instance"
+    mismatched_path = tmp_path / "mismatched.csv"
+    mismatched.to_csv(mismatched_path, index=False)
+    with pytest.raises(ValueError, match="Mismatched instance_key"):
+        build_assets([mismatched_path], output, config, training_dir)
+
+    incomplete = pd.DataFrame(rows).iloc[1:]
+    incomplete_path = tmp_path / "incomplete.csv"
+    incomplete.to_csv(incomplete_path, index=False)
+    with pytest.raises(ValueError, match="Incomplete evaluation episode"):
+        build_assets([incomplete_path], output, config, training_dir)

@@ -50,12 +50,15 @@ python -m scripts.make_report_assets \
   results/test_baselines.csv results/test_dqn_seed_*.csv
 ```
 
-`evaluate.py` writes one row per instance and iteration with tour length, gap
-to OR-Tools, candidate moves evaluated, cumulative candidate moves, elapsed
-episode time, operator and whether it improved. OR-Tools tours are cached in
+`evaluate.py` writes one row per instance and iteration with the coordinate
+hash, starting and current tour length, gap to OR-Tools, candidate moves
+evaluated, cumulative candidate moves, elapsed episode time, operator and
+whether it improved. The report script checks instance identity and complete
+episodes before combining result CSVs. OR-Tools tours are cached in
 `results/references.csv` by exact city coordinates and solution limit. The gap
 uses the floating-point length of the OR-Tools tour; negative gaps are valid.
-Training saves the best validation checkpoint and a validation-score CSV. These
+Training prepares validation references before its timer, then saves the best
+validation checkpoint and a validation-score CSV. These
 commands may take substantial time on a laptop. No training or full evaluation
 has been run as part of this initial implementation.
 

@@ -11,15 +11,17 @@ import numpy as np
 from tsp_rl.baselines import RandomPolicy, TwoOptPolicy, VNDPolicy
 from tsp_rl.environment import TSPEnv
 from tsp_rl.instances import generate_instance
-from tsp_rl.reference import ReferenceCache
+from tsp_rl.reference import ReferenceCache, coordinate_key
 
 FIELDNAMES = (
     "split",
     "size",
     "instance",
+    "instance_key",
     "method",
     "training_seed",
     "iteration",
+    "starting_length",
     "length",
     "reference_length",
     "gap_percent",
@@ -47,7 +49,7 @@ def evaluate_episode(
 ) -> list[dict]:
     """Run one policy through the shared environment for every budgeted step."""
     env = TSPEnv(sizes=(len(coordinates),), budget=budget)
-    observation, _ = env.reset(options={"coordinates": coordinates})
+    observation, initial = env.reset(options={"coordinates": coordinates})
     if method == "2opt":
         policy = TwoOptPolicy()
     elif method == "random":
@@ -74,6 +76,7 @@ def evaluate_episode(
         rows.append(
             {
                 "iteration": iteration,
+                "starting_length": initial["length"],
                 "length": info["length"],
                 "reference_length": reference_length,
                 "gap_percent": 100
@@ -109,7 +112,9 @@ def main() -> None:
     args = parser.parse_args()
     with args.config.open("rb") as handle:
         config = tomllib.load(handle)["experiment"]
-    count = args.instances or config["test_instances_per_size"]
+    count = (
+        config["test_instances_per_size"] if args.instances is None else args.instances
+    )
     if count < 1:
         parser.error("--instances must be positive")
     model = None
@@ -152,6 +157,7 @@ def main() -> None:
                                 "split": args.split,
                                 "size": size,
                                 "instance": index,
+                                "instance_key": coordinate_key(coordinates),
                                 "method": method,
                                 "training_seed": args.training_seed
                                 if method == "dqn"
