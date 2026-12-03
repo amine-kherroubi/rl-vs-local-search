@@ -78,6 +78,7 @@ has been run as part of this initial implementation.
   distances rounded after multiplying by one million and a fixed solution
   limit. It is a reference, not a proven optimum.
 - Checkpoints are selected by mean validation gap. Training seeds are separate;
+  DQN starts from the pinned Stable-Baselines3 defaults except for `γ = 1`;
   no hyperparameter is tuned on test instances.
 
 These settings were approved for the first working version. The team still
