@@ -28,10 +28,30 @@ def build_assets(
     data = data.loc[data["split"] == "test"].copy()
     if data.empty:
         raise ValueError("No test results found")
+    required = [
+        "size",
+        "instance",
+        "instance_key",
+        "method",
+        "iteration",
+        "starting_length",
+        "reference_length",
+        "gap_percent",
+    ]
+    if data[required].isna().any().any():
+        raise ValueError("Test results contain missing required values")
     data["training_seed"] = data["training_seed"].fillna(-1).astype(int)
-    data = data.drop_duplicates(
-        ("size", "instance", "method", "training_seed", "iteration")
-    )
+    episode_key = ["size", "instance", "method", "training_seed"]
+    row_key = [*episode_key, "iteration"]
+    if data.duplicated(row_key).any():
+        raise ValueError("Duplicate evaluation rows")
+    for column in ("instance_key", "starting_length", "reference_length"):
+        if data.groupby(["size", "instance"])[column].nunique().gt(1).any():
+            raise ValueError(f"Mismatched {column} for a test instance")
+    if (data.groupby(episode_key)["iteration"].nunique() != config["budget"]).any():
+        raise ValueError("Incomplete evaluation episode")
+    if data["iteration"].min() != 1 or data["iteration"].max() != config["budget"]:
+        raise ValueError("Iteration values exceed the configured budget")
     final = data.loc[data["iteration"] == config["budget"]].copy()
     if final.empty:
         raise ValueError("No complete test episodes found")
