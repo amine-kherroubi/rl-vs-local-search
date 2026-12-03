@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from tsp_rl.instances import distance_matrix, generate_instance, tour_length
-from tsp_rl.operators import TOLERANCE, Move, apply_move, best_move
+from tsp_rl.operators import TIE_TOLERANCE, Move, _best_index, apply_move, best_move
 
 
 def all_moves(operator: str, size: int):
@@ -45,8 +45,17 @@ def test_best_move_matches_brute_force(operator: str, size: int):
             exact.append(old_length - tour_length(moved, distances))
         best = best_move(operator, tour, distances)
         best_index = next(
-            index for index, gain in enumerate(exact) if gain >= max(exact) - TOLERANCE
+            index
+            for index, gain in enumerate(exact)
+            if gain >= max(exact) - TIE_TOLERANCE
         )
         assert best.evaluated == len(candidates)
         assert (best.first, best.second) == candidates[best_index]
         assert best.gain == pytest.approx(exact[best_index], abs=1e-12)
+
+
+def test_tie_tolerance_does_not_hide_improvement():
+    """A near tie below the move threshold cannot win over a valid move."""
+    gains = np.asarray([0.8e-9, 1.2e-9])
+    assert _best_index(gains) == 1
+    assert _best_index(np.asarray([1.2e-9, 1.2e-9 + 1e-14])) == 0
