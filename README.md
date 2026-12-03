@@ -58,9 +58,9 @@ episodes before combining result CSVs. OR-Tools tours are cached in
 `results/references.csv` by exact city coordinates and solution limit. The gap
 uses the floating-point length of the OR-Tools tour; negative gaps are valid.
 Training prepares validation references before its timer, then saves the best
-validation checkpoint and a validation-score CSV. These
-commands may take substantial time on a laptop. No training or full evaluation
-has been run as part of this initial implementation.
+validation checkpoint and a validation-score CSV. These commands may take
+substantial time on a laptop. No training or full evaluation has been run as
+part of this initial implementation.
 
 ## Working decisions from PLAN.md
 
@@ -77,9 +77,19 @@ has been run as part of this initial implementation.
 - Reference: OR-Tools `PATH_CHEAPEST_ARC` followed by guided local search, using
   distances rounded after multiplying by one million and a fixed solution
   limit. It is a reference, not a proven optimum.
+- Evaluation: test instances and starting tours are shared across methods.
+  Report the mean final gap and a paired bootstrap 95% interval for DQN minus
+  each main baseline at each city count. The hypothesis is supported only when
+  the whole interval is below zero; retain negative gaps and report every seed.
+- Timing: report training time per run separately from the median wall-clock
+  inference time per 200-step test episode, with DQN on one CPU thread. Report
+  evaluated candidate moves alongside gaps.
 - Checkpoints are selected by mean validation gap. Training seeds are separate;
   DQN starts from the pinned Stable-Baselines3 defaults except for `γ = 1`;
   no hyperparameter is tuned on test instances.
+- Outputs: commit the selected small models and final result CSVs after approved
+  runs. Keep training logs out of git. The eventual report is English Markdown
+  in `report/`; its week plan and roles need the team's input.
 
 These settings were approved for the first working version. The team still
 needs to supply roles and a week plan. Training runs require a separate
