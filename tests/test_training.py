@@ -1,5 +1,9 @@
 """Check DQN integration without starting a training run."""
 
+import inspect
+import tomllib
+from pathlib import Path
+
 import numpy as np
 from stable_baselines3 import DQN
 
@@ -40,3 +44,21 @@ def test_validation_references_are_prepared_once(tmp_path):
     assert np.isfinite(callback.validate())
     assert cache.calls == 2
     assert (tmp_path / "model.zip").exists()
+
+
+def test_dqn_config_uses_library_defaults_except_discount():
+    """Keep the first DQN run on the planned SB3 defaults with gamma one."""
+    with Path("configs/experiment.toml").open("rb") as handle:
+        config = tomllib.load(handle)["dqn"]
+    defaults = inspect.signature(DQN.__init__).parameters
+    for name in (
+        "learning_rate",
+        "buffer_size",
+        "learning_starts",
+        "batch_size",
+        "target_update_interval",
+        "exploration_fraction",
+        "exploration_final_eps",
+    ):
+        assert config[name] == defaults[name].default
+    assert config["gamma"] == 1.0
