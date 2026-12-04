@@ -64,7 +64,8 @@ to improve, or all three neighborhoods have failed without an intervening
 improvement for random selection and VND. An empty iteration means the pilot
 did not establish a local optimum within the budget.
 Training prepares validation references before its timer, then saves the best
-validation checkpoint and a validation-score CSV. These commands may take
+validation checkpoint, a small per-seed summary for the report, and a local
+validation-score log. These commands may take
 substantial time on a laptop. No training or full evaluation has been run as
 part of this initial implementation.
 

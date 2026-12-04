@@ -211,6 +211,9 @@ tempCodeRunnerFile.py
 # Ruff stuff:
 .ruff_cache/
 
+# Per-step training validation logs are local artifacts.
+results/models/*_validation.csv
+
 # PyPI configuration file
 .pypirc
 

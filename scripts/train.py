@@ -32,6 +32,7 @@ class ValidationCallback(BaseCallback):
         self.interval = interval
         self.model_path = model_path
         self.best_gap = float("inf")
+        self.best_step = 0
         self.scores: list[tuple[int, float]] = []
 
     def validate(self) -> float:
@@ -51,6 +52,7 @@ class ValidationCallback(BaseCallback):
         self.scores.append((self.num_timesteps, mean_gap))
         if mean_gap < self.best_gap:
             self.best_gap = mean_gap
+            self.best_step = self.num_timesteps
             self.model.save(self.model_path)
         return mean_gap
 
@@ -71,6 +73,18 @@ def validation_cases(
             reference_length, _ = cache.get(coordinates)
             cases.append((coordinates, reference_length))
     return cases
+
+
+def write_training_summary(
+    path: Path, seed: int, callback: ValidationCallback, elapsed: float
+) -> None:
+    """Save the selected checkpoint and timing as a small result CSV."""
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(
+            ("seed", "selected_step", "best_validation_gap_percent", "training_seconds")
+        )
+        writer.writerow((seed, callback.best_step, callback.best_gap, elapsed))
 
 
 def main() -> None:
@@ -126,9 +140,15 @@ def main() -> None:
         "w", newline=""
     ) as handle:
         writer = csv.writer(handle)
-        writer.writerow(("step", "mean_gap_percent", "training_seconds"))
+        writer.writerow(("step", "mean_gap_percent"))
         for step, gap in callback.scores:
-            writer.writerow((step, gap, elapsed))
+            writer.writerow((step, gap))
+    write_training_summary(
+        args.output_dir / f"dqn_seed_{args.seed}_summary.csv",
+        args.seed,
+        callback,
+        elapsed,
+    )
 
 
 if __name__ == "__main__":

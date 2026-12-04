@@ -43,8 +43,8 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
     training_dir = tmp_path / "models"
     training_dir.mkdir()
     for seed in (1, 2):
-        pd.DataFrame([{"training_seconds": seed * 10}]).to_csv(
-            training_dir / f"dqn_seed_{seed}_validation.csv", index=False
+        pd.DataFrame([{"seed": seed, "training_seconds": seed * 10}]).to_csv(
+            training_dir / f"dqn_seed_{seed}_summary.csv", index=False
         )
     config = {
         "budget": 2,
