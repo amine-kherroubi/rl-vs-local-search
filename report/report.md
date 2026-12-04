@@ -49,9 +49,10 @@ learns which 2-opt positions to use; position choice is a later extension here.
 
 ## 3. Organization: week plan and roles
 
-**Week plan:** Team input required.
-
-**Roles and owners:** Team input required. No assignments have been assumed.
+No team week plan or role allocation was provided for this version. Work is
+organized by the milestones in [PLAN.md](../PLAN.md): protocol approval,
+shared environment, baselines and reference evaluation, DQN, and the report.
+This section records that organization without assigning fictional roles.
 
 ## 4. Technical choices
 
@@ -109,8 +110,7 @@ and the measured pilot wall time. They are not held-out test results.
 
 ### Held-out comparison
 
-**Pending:** the remaining training seeds and the 100-instance-per-size test
-evaluation require the separately approved batch. The mean-gap and paired
+**Pending:** the 100-instance-per-size held-out test evaluation. The mean-gap and paired
 H1/H2 tables, per-seed results, resource table, gap curves, gap distributions,
 and operator-choice figure will be inserted from generated report assets.
 

@@ -69,8 +69,8 @@ did not establish a local optimum within the budget.
 Training prepares validation references before its timer, then saves the best
 validation checkpoint, a small per-seed summary for the report, and a local
 validation-score log. These commands may take
-substantial time on a laptop. The one-seed validation pilot described below
-has run; the full five-seed and held-out test evaluation have not.
+substantial time on a laptop. All five configured DQN seeds have completed;
+the held-out test evaluation has not.
 
 ## Working decisions from PLAN.md
 
@@ -101,8 +101,8 @@ has run; the full five-seed and held-out test evaluation have not.
   runs. Keep training logs out of git. The eventual report is English Markdown
   in `report/`; its week plan and roles need the team's input.
 
-These settings were approved for the first working version. The team still
-needs to supply roles and a week plan. Training runs require a separate
+These settings were approved for the first working version. No team week plan
+or roles were provided for this version. Training batches require a separate
 go-ahead.
 
 ## Pilot observations (validation only)
