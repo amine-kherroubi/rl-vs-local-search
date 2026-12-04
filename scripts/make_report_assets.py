@@ -25,6 +25,10 @@ REQUIRED_COLUMNS = [
     "starting_length",
     "reference_length",
     "gap_percent",
+    "cumulative_evaluated_moves",
+    "elapsed_seconds",
+    "operator",
+    "applied",
 ]
 EPISODE_KEY = ["size", "instance", "method", "training_seed"]
 # Most improvement happens early, so a second figure zooms in on it.
@@ -64,13 +68,15 @@ def load_test_results(inputs: list[Path], budget: int) -> pd.DataFrame:
 
 
 def check_coverage(final: pd.DataFrame, config: dict) -> None:
-    """Require each size, required method and DQN seed on every test instance."""
+    """Require each size, method and DQN seed on every test instance."""
     if set(final["size"]) != set(config["test_sizes"]):
         raise ValueError("Test sizes differ from the configured sizes")
     expected = set(range(config["test_instances_per_size"]))
+    # An optional method summarized on fewer instances would not be comparable.
+    methods = sorted(set(REQUIRED_METHODS) | set(final["method"]))
     for size in config["test_sizes"]:
         rows = final.loc[final["size"] == size]
-        for method in REQUIRED_METHODS:
+        for method in methods:
             if set(rows.loc[rows["method"] == method, "instance"]) != expected:
                 raise ValueError(f"Incomplete {method} test set at size {size}")
         dqn = rows.loc[rows["method"] == "dqn"]
@@ -157,6 +163,7 @@ def paired_comparisons(
                     "ci_low": low,
                     "ci_high": high,
                     "supported": high < 0,
+                    "dqn_worse_instances": int((differences > 0).sum()),
                 }
             )
     return pd.DataFrame(comparisons)
@@ -183,6 +190,11 @@ def baseline_optima(data: pd.DataFrame) -> pd.DataFrame:
             }
         )
     optima = pd.DataFrame(rows)
+    # If no episode reached an optimum the column holds only None, which pandas
+    # stores as objects and cannot take the median of.
+    optima["first_local_optimum_iteration"] = pd.to_numeric(
+        optima["first_local_optimum_iteration"]
+    )
     return optima.groupby(["size", "method"], as_index=False).agg(
         instances=("instance", "count"),
         reached=("first_local_optimum_iteration", "count"),
