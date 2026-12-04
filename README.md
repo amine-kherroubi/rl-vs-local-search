@@ -215,7 +215,7 @@ Risks named before the runs, for the analysis:
 
 ## Extensions decided after the first results
 
-These were decided after the paper review, when asked to fix its limitations.
+These were decided after the first results.
 H1 and H2 still rest only on the specified `dqn` agent and state without kicks;
 everything below is beyond that and is reported apart from the H1 and H2
 decisions.

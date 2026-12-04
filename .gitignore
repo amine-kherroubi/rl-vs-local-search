@@ -217,7 +217,6 @@ results/models/*_validation.csv
 # Rebuilt reference cache and validation diagnostics.
 results/references.csv
 results/validation_pilot.csv
-results/validation_dqn_seed_*_pilot.csv
 
 # PyPI configuration file
 .pypirc
