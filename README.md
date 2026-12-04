@@ -7,9 +7,10 @@ than `1e-9`. A failed move is a no-op that still spends the iteration. Episodes
 last exactly 200 iterations. The final step is terminal because remaining time
 is part of the observation.
 
-The [report](report/report.md) records the protocol, validation pilots, and
-held-out DQN comparison. No team week plan or roles were supplied for this
-version.
+No results are committed: run every command below from scratch, then write
+the results, analysis and conclusion of the [report](report/report.md) from the
+regenerated tables and figures. No team week plan or roles were supplied for
+this version.
 
 ## Setup
 
@@ -60,8 +61,7 @@ python -m scripts.make_report_assets \
 
 Each agent is trained and evaluated with the five configured training seeds,
 `101`, `202`, `303`, `404`, and `505`. For all agents of the setting without
-kicks (the `dqn` checkpoints are committed: to reuse them, skip its training
-command and only evaluate it):
+kicks:
 
 ```bash
 for agent in dqn ppo dqn_extended ppo_extended; do
@@ -93,10 +93,11 @@ The selected checkpoints, per-seed summaries, final test CSVs, and generated
 report assets are saved in `results/`.
 The local validation-score logs in `results/models/*_validation.csv` are
 ignored by git, as are the OR-Tools reference cache and detailed validation
-pilot CSVs. The full baseline reference-and-evaluation run took about
-14.5 minutes on this CPU; each later DQN test replay took roughly 13–19
-seconds. Gap and candidate-count tables regenerate deterministically from
-the saved test CSVs; wall-clock timings vary by laptop and system load.
+pilot CSVs. The first baseline evaluation solves and caches every OR-Tools
+reference tour, which took about a quarter of an hour on a laptop CPU; later
+runs reuse the cache. Gap and candidate-count tables regenerate
+deterministically from the saved test CSVs; wall-clock timings vary by laptop
+and system load.
 
 `evaluate.py` writes one row per instance and iteration with the coordinate
 hash, whether the run kicks, the starting, current and best tour length, the
@@ -122,15 +123,11 @@ operators. `paired_comparisons.csv` holds, for each agent and size, H1 (agent
 minus 2-opt), H2 (agent minus random) and, when VND ran, a descriptive
 comparison with VND. Each bootstrap interval is seeded from its own table cell,
 so adding an agent or VND to a report changes no other interval.
-`agent_training_summary.csv` and `agent_seed_summary.csv` replace the former
-DQN-only `dqn_training_summary.csv` and `dqn_seed_summary.csv`.
+`agent_training_summary.csv` and `agent_seed_summary.csv` give each agent's
+training times, selected checkpoints and per-seed gaps.
 Training prepares validation references before its timer, then saves the best
 validation checkpoint, a small per-seed summary for the report, and a local
-validation-score log. These commands may take
-substantial time on a laptop. All five configured DQN seeds have completed.
-The committed test CSVs predate the `kicks`, `best_length` and `kicked`
-columns, so every evaluation must be rerun before the report assets can be
-regenerated; the committed DQN checkpoints remain valid.
+validation-score log. These commands may take substantial time on a laptop.
 
 ## Working decisions from PLAN.md
 
@@ -172,9 +169,8 @@ H1 and H2 still rest only on the specified `dqn` agent and state without kicks;
 everything below is beyond that and is reported apart from the H1 and H2
 decisions.
 
-- Wasted actions: the committed DQN test runs often rerun an operator that
-  already failed on the same tour; for example, seed 404 chose swap 40 times in
-  60,000 test steps and it never improved a tour. The specified state cannot
+- Wasted actions: the first DQN test runs often reran an operator that had
+  already failed on the same tour. The specified state cannot
   show such a failure once the ten-step gain window empties. Kallestad's thesis
   calls these wasted actions and adds the last action and its outcome to the
   state; Lu et al. add each recent action's effect.
@@ -199,19 +195,3 @@ decisions.
 - Reward: the reduction of the best length found (as in da Costa et al.). It
   equals the reduction of the current length, the approved reward, whenever
   there are no kicks.
-
-## Pilot observations (validation only)
-
-The approved baseline pilot used three fixed validation instances at each of
-20, 35, and 50 cities. All 27 baseline episodes reached their relevant local
-optimum by iteration 24: 2-opt by iterations 4–16, random selection by 5–24,
-and VND by 6–18. The 200-iteration budget did not bind in this small pilot.
-This is a warning for interpreting the final gap; it is not a test result.
-The iteration curves will show speed differences that the final gap may hide.
-The exact pilot counts are in `results/validation_pilot_summary.csv`.
-
-The one approved DQN timing pilot used seed 101 and 100,000 training steps.
-Validation-reference preparation took about 68 seconds; the timed training and
-validation phase took 62.8 seconds. The selected checkpoint is from step
-90,000, with a mean gap of 2.272% on 30 validation instances. This result does
-not establish H1 or H2; those need the held-out test set and all five seeds.
