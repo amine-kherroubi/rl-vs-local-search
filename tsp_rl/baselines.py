@@ -14,7 +14,7 @@ class TwoOptPolicy:
         """Return the 2-opt action."""
         return TWO_OPT
 
-    def update(self, improved: bool) -> None:
+    def update(self, changed: bool) -> None:
         """Accept an outcome without changing this fixed policy."""
 
 
@@ -28,12 +28,12 @@ class RandomPolicy:
         """Draw one action from the supplied generator."""
         return int(self.rng.integers(len(OPERATORS)))
 
-    def update(self, improved: bool) -> None:
+    def update(self, changed: bool) -> None:
         """Accept an outcome without changing this random policy."""
 
 
 class VNDPolicy:
-    """Try 2-opt, relocate, then swap; restart after an improvement."""
+    """Try 2-opt, relocate, then swap; restart whenever the tour changes."""
 
     def __init__(self) -> None:
         self.operator = TWO_OPT
@@ -42,9 +42,9 @@ class VNDPolicy:
         """Return the current neighborhood."""
         return self.operator
 
-    def update(self, improved: bool) -> None:
-        """Advance after failure and restart after improvement."""
-        if improved:
+    def update(self, changed: bool) -> None:
+        """Advance after a failure; restart after an improvement or a kick."""
+        if changed:
             self.operator = TWO_OPT
         else:
             self.operator = min(self.operator + 1, len(OPERATORS) - 1)

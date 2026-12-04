@@ -15,6 +15,8 @@ TOLERANCE = 1e-9
 # Gains this close to the best are ties, broken by index order, so rounding in
 # the vectorized gains cannot change which move wins.
 TIE_TOLERANCE = 1e-12
+# A kick exchanges two segments of at least two cities between two kept ones.
+KICK_MIN_SIZE = 6
 
 Neighborhood = tuple[np.ndarray, np.ndarray, np.ndarray]
 
@@ -157,3 +159,20 @@ def apply_move(tour: np.ndarray, move: Move) -> np.ndarray:
         result[[first, second]] = tour[[second, first]]
         return result
     raise ValueError(f"Unknown operator: {move.operator}")
+
+
+def kick(tour: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Perturb a tour by exchanging two adjacent random segments: A B C D -> A C B D.
+
+    B and C hold at least two cities each, so the three new edges share no city
+    and no single 2-opt, relocate or swap move can restore the tour.
+    """
+    size = len(tour)
+    if size < KICK_MIN_SIZE:
+        raise ValueError(f"A kick needs at least {KICK_MIN_SIZE} cities")
+    # Distinct cuts in 1..size-3, shifted by 0, 1, 2, leave gaps of at least two.
+    cuts = rng.choice(np.arange(1, size - 2), size=3, replace=False)
+    first, second, third = np.sort(cuts) + np.arange(3)
+    return np.concatenate(
+        (tour[:first], tour[second:third], tour[first:second], tour[third:])
+    )

@@ -117,3 +117,55 @@ def test_applied_records_the_move_not_rounded_reward(monkeypatch):
     assert info["applied"]
     assert 0 < reward < TOLERANCE
     assert not np.array_equal(info["tour"], original_tour)
+
+
+def test_extended_state_flags_failures_on_the_current_tour():
+    """Flags mark operators that failed on this tour and clear when it changes."""
+    env = TSPEnv(sizes=(12,), budget=60, extended_state=True)
+    observation, _ = env.reset(seed=5)
+    base = 2 * len(OPERATORS) + 2
+    assert observation.shape == env.observation_space.shape == (base + 4,)
+    failed = np.zeros(len(OPERATORS), dtype=bool)
+    for action in np.random.default_rng(0).integers(len(OPERATORS), size=60):
+        observation, _, _, _, info = env.step(int(action))
+        if info["applied"]:
+            failed[:] = False
+        else:
+            failed[action] = True
+        np.testing.assert_array_equal(observation[base : base + 3], failed)
+        assert observation[-1] == pytest.approx(
+            info["best_length"] / env.initial_length
+        )
+        assert info["best_length"] == info["length"]
+
+
+def test_kicks_restart_from_the_best_tour_and_reward_new_bests_only():
+    """2-opt kicks after each failure; rewards add up to the best tour's gain."""
+    budget = 80
+    env = TSPEnv(sizes=(20,), budget=budget, kick_operators=frozenset({"2opt"}))
+    _, initial = env.reset(seed=3)
+    rewards, kicks = [], 0
+    for _ in range(budget):
+        best_before = env.best_length
+        _, reward, _, _, info = env.step(OPERATORS.index("2opt"))
+        rewards.append(reward)
+        kicks += info["kicked"]
+        assert info["kicked"] == (not info["applied"])
+        assert reward == best_before - info["best_length"] >= 0
+        assert info["best_length"] <= info["length"]
+        assert info["length"] == pytest.approx(
+            tour_length(info["tour"], env.distances)
+        )
+        assert sorted(info["tour"]) == list(range(20))
+    assert kicks > 0
+    assert sum(rewards) == pytest.approx(initial["length"] - info["best_length"])
+
+
+def test_kick_options_are_checked():
+    """Kicks need known operators and instances large enough to cut."""
+    for operators in (frozenset(), frozenset({"3opt"})):
+        with pytest.raises(ValueError, match="kick_operators"):
+            TSPEnv(kick_operators=operators)
+    env = TSPEnv(sizes=(5,), kick_operators=frozenset(OPERATORS))
+    with pytest.raises(ValueError, match="at least"):
+        env.reset(seed=0)

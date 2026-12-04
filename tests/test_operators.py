@@ -12,6 +12,7 @@ from tsp_rl.operators import (
     _best_index,
     apply_move,
     best_move,
+    kick,
     neighborhood,
 )
 
@@ -116,3 +117,28 @@ def test_tie_below_threshold_does_not_hide_improvement():
     above = TOLERANCE + TIE_TOLERANCE / 4
     assert _best_index(np.asarray([below, above])) == 1
     assert _best_index(np.asarray([above, above + TIE_TOLERANCE / 4])) == 0
+
+
+def edges(tour: np.ndarray) -> set[frozenset[int]]:
+    """Return the undirected edges of a closed tour."""
+    return {
+        frozenset((int(start), int(end)))
+        for start, end in zip(tour, np.roll(tour, -1), strict=True)
+    }
+
+
+def test_kick_replaces_three_edges_that_no_single_move_restores():
+    """A kick yields a tour that no 2-opt, relocate or swap move can undo."""
+    size = 9
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        tour = rng.permutation(size)
+        kicked = kick(tour, rng)
+        assert sorted(kicked) == list(range(size))
+        assert len(edges(tour) - edges(kicked)) == 3
+        for operator in OPERATORS:
+            for first, second in all_moves(operator, size):
+                move = Move(operator, first, second, 0.0, 0)
+                assert edges(apply_move(kicked, move)) != edges(tour)
+    with pytest.raises(ValueError, match="at least"):
+        kick(np.arange(5), rng)

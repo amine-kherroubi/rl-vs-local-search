@@ -12,9 +12,11 @@ from scripts.evaluate import main
 from tsp_rl.baselines import VNDPolicy
 from tsp_rl.evaluation import (
     BASELINES,
+    env_options,
     evaluate_episode,
     first_local_optimum_iteration,
     make_policy,
+    wasted_actions,
 )
 from tsp_rl.instances import (
     distance_matrix,
@@ -51,11 +53,51 @@ def test_baselines_share_start_and_budget():
 
 
 def test_make_policy_fails_loudly():
-    """An unknown method or a DQN run without a model is an error."""
-    with pytest.raises(ValueError, match="trained model"):
-        make_policy("dqn", np.random.default_rng(0))
-    with pytest.raises(ValueError, match="Unknown method"):
-        make_policy("ppo", np.random.default_rng(0))
+    """Anything but a baseline, agent or not, needs a trained model."""
+    for method in ("dqn", "ppo", "unknown"):
+        with pytest.raises(ValueError, match="needs a trained model"):
+            make_policy(method, np.random.default_rng(0))
+
+
+def test_unknown_method_is_rejected(tmp_path, monkeypatch):
+    """Agents come from the config, so a name missing there is an error."""
+    config = tmp_path / "experiment.toml"
+    config.write_text("[experiment]\ntest_instances_per_size = 1\n")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["evaluate", "--config", str(config), "--split", "test", "--methods", "dqn"],
+    )
+    with pytest.raises(SystemExit, match="2"):
+        main()
+
+
+def test_agent_is_evaluated_in_its_training_setting(tmp_path, monkeypatch):
+    """An agent trained with kicks cannot be evaluated without them."""
+    config = tmp_path / "experiment.toml"
+    config.write_text(
+        "[experiment]\ntest_instances_per_size = 1\n"
+        '[agents.dqn_kicks]\nalgorithm = "dqn"\nextended_state = true\nkicks = true\n'
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluate",
+            "--config",
+            str(config),
+            "--split",
+            "test",
+            "--methods",
+            "dqn_kicks",
+            "--model",
+            str(tmp_path / "model.zip"),
+            "--training-seed",
+            "1",
+        ],
+    )
+    with pytest.raises(SystemExit, match="2"):
+        main()
 
 
 def test_vnd_policy_schedule():
@@ -79,6 +121,39 @@ def test_vnd_episode_follows_its_schedule():
         expected = 0 if previous["applied"] else min(index + 1, len(OPERATORS) - 1)
         assert current["operator"] == OPERATORS[expected]
     assert {row["operator"] for row in rows} == set(OPERATORS)
+
+
+def test_kicked_episode_restarts_vnd_and_scores_the_best_tour():
+    """After a kick VND starts over, and the gap follows the best tour found."""
+    coordinates = instance_coordinates(20, 0, 1234)
+    options = env_options("vnd", extended_state=False, kicks=True)
+    rows = evaluate_episode(coordinates, VNDPolicy(), 1.0, 80, seed=5, **options)
+    assert any(row["kicked"] for row in rows)
+    for previous, current in pairwise(rows):
+        index = OPERATORS.index(previous["operator"])
+        changed = previous["applied"] or previous["kicked"]
+        expected = 0 if changed else min(index + 1, len(OPERATORS) - 1)
+        assert current["operator"] == OPERATORS[expected]
+    best = [row["best_length"] for row in rows]
+    assert all(later <= earlier for earlier, later in pairwise(best))
+    assert all(row["best_length"] <= row["length"] for row in rows)
+    assert rows[-1]["gap_percent"] == pytest.approx(100 * (best[-1] - 1.0))
+    again = evaluate_episode(coordinates, VNDPolicy(), 1.0, 80, seed=5, **options)
+    assert [(row["operator"], row["length"]) for row in again] == [
+        (row["operator"], row["length"]) for row in rows
+    ]
+
+
+def test_kicked_episode_needs_a_seed():
+    """Kicks are random, so an unseeded kicked episode could not be repeated."""
+    with pytest.raises(ValueError, match="seed"):
+        evaluate_episode(
+            instance_coordinates(8, 0, 1),
+            VNDPolicy(),
+            1.0,
+            5,
+            kick_operators=frozenset(OPERATORS),
+        )
 
 
 def test_reference_is_repeatable_and_valid():
@@ -167,16 +242,80 @@ def test_split_uses_its_own_instance_count(tmp_path, monkeypatch):
     assert instances == {"0", "1"}
 
 
+def step(iteration: int, operator: str, applied: bool, kicked: bool = False) -> dict:
+    """Build one evaluation row as the local-optimum rules read it."""
+    return {
+        "iteration": iteration,
+        "operator": operator,
+        "applied": applied,
+        "kicked": kicked,
+    }
+
+
 def test_local_optimum_requires_all_relevant_failed_neighborhoods():
     """An improvement clears failures observed on the previous tour."""
     rows = [
-        {"iteration": 1, "operator": "2opt", "applied": False},
-        {"iteration": 2, "operator": "swap", "applied": False},
-        {"iteration": 3, "operator": "relocate", "applied": True},
-        {"iteration": 4, "operator": "relocate", "applied": False},
-        {"iteration": 5, "operator": "2opt", "applied": False},
-        {"iteration": 6, "operator": "swap", "applied": False},
+        step(1, "2opt", False),
+        step(2, "swap", False),
+        step(3, "relocate", True),
+        step(4, "relocate", False),
+        step(5, "2opt", False),
+        step(6, "swap", False),
     ]
     assert first_local_optimum_iteration(rows, "random") == 6
     assert first_local_optimum_iteration(rows[:5], "random") is None
     assert first_local_optimum_iteration(rows, "2opt") == 1
+    assert first_local_optimum_iteration(rows, "dqn") == 6
+
+
+def test_wasted_actions_rerun_a_failed_operator_on_the_same_tour():
+    """A rerun is avoidable only while another operator is untried on that tour."""
+    rows = [
+        step(1, "2opt", False),
+        step(2, "2opt", False),
+        step(3, "relocate", True),
+        step(4, "2opt", False),
+        step(5, "relocate", False),
+        step(6, "swap", False),
+        step(7, "swap", False),
+    ]
+    # Step 2 repeats a failure while relocate and swap are untried; step 4 runs
+    # 2-opt on a new tour; step 7 comes after all three failed on one tour.
+    assert wasted_actions(rows, "dqn") == (2, 1)
+    assert wasted_actions(rows, "ppo") == (2, 1)
+    assert wasted_actions(rows, "random") == (2, 1)
+
+
+def test_a_kick_starts_a_new_tour_for_wasted_actions():
+    """After a kick, a failed operator may succeed again, so it is not wasted."""
+    rows = [
+        step(1, "swap", False, kicked=True),
+        step(2, "swap", False),
+        step(3, "swap", False),
+    ]
+    assert wasted_actions(rows, "dqn") == (1, 1)
+    assert first_local_optimum_iteration(rows, "dqn") is None
+
+
+def test_wasted_action_that_improves_is_rejected():
+    """Operators are deterministic, so a rerun on an unchanged tour cannot improve."""
+    rows = [step(1, "swap", False), step(2, "swap", True)]
+    with pytest.raises(ValueError, match="had failed"):
+        wasted_actions(rows, "random")
+
+
+def test_classical_schedules_waste_only_unavoidable_steps():
+    """2-opt and VND rerun a failed operator only after their local optimum."""
+    coordinates = instance_coordinates(20, 0, 1234)
+    for method in ("2opt", "vnd"):
+        policy = make_policy(method, np.random.default_rng(0))
+        rows = evaluate_episode(coordinates, policy, 1.0, 60)
+        optimum = first_local_optimum_iteration(rows, method)
+        assert optimum is not None
+        assert wasted_actions(rows, method) == (60 - optimum, 0)
+        # With kicks, a method's local optimum triggers a kick at once.
+        policy = make_policy(method, np.random.default_rng(0))
+        options = env_options(method, extended_state=False, kicks=True)
+        rows = evaluate_episode(coordinates, policy, 1.0, 60, seed=3, **options)
+        assert any(row["kicked"] for row in rows)
+        assert wasted_actions(rows, method) == (0, 0)

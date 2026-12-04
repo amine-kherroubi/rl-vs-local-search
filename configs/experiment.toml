@@ -23,3 +23,48 @@ batch_size = 32
 target_update_interval = 10000
 exploration_fraction = 0.1
 exploration_final_eps = 0.05
+
+# Stable-Baselines3 PPO defaults except the discount, as for DQN.
+[ppo]
+training_steps = 100000
+gamma = 1.0
+validation_every_steps = 10000
+learning_rate = 0.0003
+n_steps = 2048
+batch_size = 64
+n_epochs = 10
+gae_lambda = 0.95
+clip_range = 0.2
+ent_coef = 0.0
+vf_coef = 0.5
+max_grad_norm = 0.5
+
+# Trained agents, each with the five training seeds. "dqn" is the specified
+# agent and state behind H1 and H2; the others are extensions reported apart.
+# extended_state adds, per operator, whether it already failed on the current
+# tour, and the best length found. kicks trains for the iterated local search
+# setting, evaluated with `evaluate.py --kicks`.
+[agents.dqn]
+algorithm = "dqn"
+extended_state = false
+kicks = false
+
+[agents.ppo]
+algorithm = "ppo"
+extended_state = false
+kicks = false
+
+[agents.dqn_extended]
+algorithm = "dqn"
+extended_state = true
+kicks = false
+
+[agents.ppo_extended]
+algorithm = "ppo"
+extended_state = true
+kicks = false
+
+[agents.dqn_kicks]
+algorithm = "dqn"
+extended_state = true
+kicks = true

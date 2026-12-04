@@ -37,9 +37,11 @@ Everything must run on a laptop without a GPU.
 
 - Tests: `pytest -q`
 - Lint and format: `ruff check . && ruff format .`
-- Train one DQN seed: `python -m scripts.train --seed 101`
-- Evaluate: `python -m scripts.evaluate --split test --output results/test_baselines.csv`
-- Report assets: `python -m scripts.make_report_assets results/test_baselines.csv results/test_dqn_seed_*.csv`
+- Train one seed of an agent from `configs/experiment.toml`: `python -m scripts.train --agent dqn --seed 101`
+- Evaluate baselines: `python -m scripts.evaluate --split test --output results/test_baselines.csv`
+- Evaluate an agent: `python -m scripts.evaluate --split test --methods ppo --model results/models/ppo_seed_101.zip --training-seed 101 --output results/test_ppo_seed_101.csv`
+- Kick setting: add `--kicks` to both evaluations, with outputs in `results/kicks/`
+- Report assets: `python -m scripts.make_report_assets results/test_baselines.csv results/test_*_seed_*.csv`; kick setting: `python -m scripts.make_report_assets results/kicks/test_*.csv --output-dir results/report_assets/kicks`
 - Add each new script here and in the README.
 
 ## Code

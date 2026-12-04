@@ -1,6 +1,7 @@
 """Run operator-selection policies through the shared environment."""
 
 import time
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
@@ -13,17 +14,20 @@ if TYPE_CHECKING:
     from stable_baselines3.common.base_class import BaseAlgorithm
 
 BASELINES = ("2opt", "random", "vnd")
-METHODS = (*BASELINES, "dqn")
+# Appended to an instance's seed so the random policy and the kicks draw from
+# separate streams that do not depend on the order in which methods run.
+POLICY_STREAM = 9001
+KICK_STREAM = 9002
 
 
 class Policy(Protocol):
-    """Pick an operator each iteration and hear whether it improved the tour."""
+    """Pick an operator each iteration and hear whether the tour changed."""
 
     def choose(self, observation: np.ndarray) -> int:
         """Return the action for the next iteration."""
 
-    def update(self, improved: bool) -> None:
-        """Record whether the last action improved the tour."""
+    def update(self, changed: bool) -> None:
+        """Record whether the last step improved or kicked the tour."""
 
 
 class ModelPolicy:
@@ -37,25 +41,65 @@ class ModelPolicy:
         action, _ = self.model.predict(observation, deterministic=True)
         return int(action)
 
-    def update(self, improved: bool) -> None:
+    def update(self, changed: bool) -> None:
         """Accept an outcome without changing the trained model."""
+
+
+def algorithm_class(name: str) -> type["BaseAlgorithm"]:
+    """Return the Stable-Baselines3 class of a configured algorithm."""
+    # Imported here so that baseline-only runs never load PyTorch.
+    from stable_baselines3 import DQN, PPO
+
+    classes = {"dqn": DQN, "ppo": PPO}
+    if name not in classes:
+        raise ValueError(f"Unknown algorithm: {name}")
+    return classes[name]
 
 
 def make_policy(
     method: str, rng: np.random.Generator, model: "BaseAlgorithm | None" = None
 ) -> Policy:
-    """Build the policy for a method; only the random policy draws from ``rng``."""
+    """Build a baseline by name, or wrap an agent's trained model."""
     if method == "2opt":
         return TwoOptPolicy()
     if method == "random":
         return RandomPolicy(rng)
     if method == "vnd":
         return VNDPolicy()
-    if method == "dqn":
-        if model is None:
-            raise ValueError("The dqn method needs a trained model")
-        return ModelPolicy(model)
-    raise ValueError(f"Unknown method: {method}")
+    if model is None:
+        raise ValueError(f"{method} is not a baseline, so it needs a trained model")
+    return ModelPolicy(model)
+
+
+def method_operators(method: str) -> frozenset[str]:
+    """Return the operators a method chooses from: 2-opt alone, or all of them."""
+    return frozenset({"2opt"}) if method == "2opt" else frozenset(OPERATORS)
+
+
+def env_options(method: str, *, extended_state: bool, kicks: bool) -> dict[str, Any]:
+    """Return a method's environment options.
+
+    In the kick setting each method kicks once all of its own operators have
+    failed on the current tour, so 2-opt local search never wastes a step
+    waiting for neighborhoods it does not use.
+    """
+    return {
+        "extended_state": extended_state,
+        "kick_operators": method_operators(method) if kicks else None,
+    }
+
+
+def policy_rng(split_seed: int, size: int, index: int) -> np.random.Generator:
+    """Seed the random policy per instance, independently of method order."""
+    return np.random.default_rng(
+        np.random.SeedSequence((split_seed, size, index, POLICY_STREAM))
+    )
+
+
+def episode_seed(split_seed: int, size: int, index: int) -> int:
+    """Seed an instance's kicks, so every method draws from the same stream."""
+    sequence = np.random.SeedSequence((split_seed, size, index, KICK_STREAM))
+    return int(sequence.generate_state(1)[0])
 
 
 def gap_percent(length: float, reference_length: float) -> float:
@@ -64,31 +108,51 @@ def gap_percent(length: float, reference_length: float) -> float:
 
 
 def evaluate_episode(
-    coordinates: np.ndarray, policy: Policy, reference_length: float, budget: int
+    coordinates: np.ndarray,
+    policy: Policy,
+    reference_length: float,
+    budget: int,
+    *,
+    extended_state: bool = False,
+    kick_operators: frozenset[str] | None = None,
+    seed: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Run one policy through the shared environment for every budgeted step."""
-    env = TSPEnv(sizes=(len(coordinates),), budget=budget)
-    observation, initial = env.reset(options={"coordinates": coordinates})
+    """Run one policy through the shared environment for every budgeted step.
+
+    The gap is that of the best tour found so far, which is the current tour
+    unless the episode kicks.
+    """
+    if kick_operators is not None and seed is None:
+        raise ValueError("Kicks are random: pass a seed to repeat the episode")
+    env = TSPEnv(
+        sizes=(len(coordinates),),
+        budget=budget,
+        extended_state=extended_state,
+        kick_operators=kick_operators,
+    )
+    observation, initial = env.reset(seed=seed, options={"coordinates": coordinates})
     rows = []
     evaluated = 0
     start = time.perf_counter()
     for iteration in range(1, budget + 1):
         action = policy.choose(observation)
         observation, _, terminated, truncated, info = env.step(action)
-        policy.update(info["applied"])
+        policy.update(info["applied"] or info["kicked"])
         evaluated += info["evaluated_moves"]
         rows.append(
             {
                 "iteration": iteration,
                 "starting_length": initial["length"],
                 "length": info["length"],
+                "best_length": info["best_length"],
                 "reference_length": reference_length,
-                "gap_percent": gap_percent(info["length"], reference_length),
+                "gap_percent": gap_percent(info["best_length"], reference_length),
                 "evaluated_moves": info["evaluated_moves"],
                 "cumulative_evaluated_moves": evaluated,
                 "elapsed_seconds": time.perf_counter() - start,
                 "operator": info["operator"],
                 "applied": info["applied"],
+                "kicked": info["kicked"],
             }
         )
         if terminated != (iteration == budget) or truncated:
@@ -96,22 +160,46 @@ def evaluate_episode(
     return rows
 
 
-def first_local_optimum_iteration(
-    rows: list[dict[str, Any]], method: str
-) -> int | None:
-    """Find the first step proving no move improves the current tour."""
-    if method == "2opt":
-        required = {"2opt"}
-    elif method in ("random", "vnd"):
-        required = set(OPERATORS)
-    else:
-        raise ValueError(f"No local-optimum rule for method: {method}")
+def _failed_before_each_step(
+    rows: list[dict[str, Any]],
+) -> Iterator[tuple[dict[str, Any], frozenset[str]]]:
+    """Pair each step with the operators that already failed on its starting tour."""
     failed: set[str] = set()
     for row in rows:
-        if row["applied"]:
+        yield row, frozenset(failed)
+        if row["applied"] or row["kicked"]:
             failed.clear()
         else:
             failed.add(row["operator"])
-            if required <= failed:
-                return row["iteration"]
+
+
+def first_local_optimum_iteration(
+    rows: list[dict[str, Any]], method: str
+) -> int | None:
+    """Find the first step proving no move of the method improves its tour."""
+    required = method_operators(method)
+    for row, failed in _failed_before_each_step(rows):
+        if not row["applied"] and required <= failed | {row["operator"]}:
+            return row["iteration"]
     return None
+
+
+def wasted_actions(rows: list[dict[str, Any]], method: str) -> tuple[int, int]:
+    """Count steps that rerun an operator which already failed on the same tour.
+
+    Every operator scans its whole neighborhood deterministically, so such a step
+    is a certain no-op: a "wasted action" in Kallestad's thesis. It is avoidable
+    while some operator of the method has not yet failed on that tour. Returns the
+    wasted and the avoidable counts.
+    """
+    required = method_operators(method)
+    wasted = avoidable = 0
+    for row, failed in _failed_before_each_step(rows):
+        if row["operator"] not in failed:
+            continue
+        if row["applied"]:
+            raise ValueError("An operator improved a tour on which it had failed")
+        wasted += 1
+        if not required <= failed:
+            avoidable += 1
+    return wasted, avoidable

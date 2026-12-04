@@ -1,14 +1,21 @@
-"""Check DQN integration without starting a training run."""
+"""Check agent integration without starting a training run."""
 
 import inspect
 import tomllib
 from pathlib import Path
 
 import numpy as np
-from stable_baselines3 import DQN
+from stable_baselines3 import DQN, PPO
 
-from scripts.train import ValidationCallback, validation_cases, write_training_summary
+from scripts.train import (
+    TRAINING_KEYS,
+    ValidationCallback,
+    build_model,
+    validation_cases,
+    write_training_summary,
+)
 from tsp_rl.environment import TSPEnv
+from tsp_rl.evaluation import env_options
 
 
 class CountingCache:
@@ -49,6 +56,30 @@ def test_validation_references_are_prepared_once(tmp_path):
     assert "5,0," in summary.read_text()
 
 
+def test_replay_buffer_stores_the_budget_end_as_terminal():
+    """DQN must not bootstrap past the last step, whose state says no time is left.
+
+    Pardo et al. show that a time-aware agent's TD target at a time-limit end is
+    the reward alone; a stored timeout would make DQN bootstrap there instead.
+    """
+    budget = 3
+    model = DQN(
+        "MlpPolicy",
+        TSPEnv(sizes=(5,), budget=budget),
+        seed=0,
+        device="cpu",
+        buffer_size=100,
+    )
+    model.learn(total_timesteps=2 * budget)
+    buffer = model.replay_buffer
+    stored = buffer.pos
+    assert stored >= 2 * budget
+    last_steps = np.arange(stored) % budget == budget - 1
+    np.testing.assert_array_equal(buffer.dones[:stored, 0], last_steps)
+    assert not buffer.timeouts[:stored].any()
+    assert (buffer.next_observations[:stored, 0, -1][last_steps] == 0).all()
+
+
 def test_dqn_config_uses_library_defaults_except_discount():
     """Keep the first DQN run on the planned SB3 defaults with gamma one."""
     with Path("configs/experiment.toml").open("rb") as handle:
@@ -65,3 +96,35 @@ def test_dqn_config_uses_library_defaults_except_discount():
     ):
         assert config[name] == defaults[name].default
     assert config["gamma"] == 1.0
+
+
+def test_ppo_config_uses_library_defaults_except_discount():
+    """PPO starts, like DQN, from the pinned SB3 defaults with gamma one."""
+    with Path("configs/experiment.toml").open("rb") as handle:
+        config = tomllib.load(handle)["ppo"]
+    defaults = inspect.signature(PPO.__init__).parameters
+    for name, value in config.items():
+        if name not in (*TRAINING_KEYS, "gamma"):
+            assert value == defaults[name].default, name
+    assert config["gamma"] == 1.0
+
+
+def test_every_configured_agent_builds_and_acts():
+    """Each agent's algorithm, settings and state fit its own environment."""
+    with Path("configs/experiment.toml").open("rb") as handle:
+        config = tomllib.load(handle)
+    # H1 and H2 rest on the specified agent with the specified state.
+    assert config["agents"]["dqn"] == {
+        "algorithm": "dqn",
+        "extended_state": False,
+        "kicks": False,
+    }
+    for name, agent in config["agents"].items():
+        options = env_options(
+            name, extended_state=agent["extended_state"], kicks=agent["kicks"]
+        )
+        env = TSPEnv(sizes=(20,), budget=3, **options)
+        model = build_model(agent["algorithm"], config[agent["algorithm"]], env, 0)
+        observation, _ = env.reset(seed=0)
+        action, _ = model.predict(observation, deterministic=True)
+        assert env.action_space.contains(int(action))
