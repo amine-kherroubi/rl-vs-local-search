@@ -9,13 +9,16 @@ import pytest
 
 import tsp_rl.reference as reference_module
 from scripts.evaluate import main
-from tsp_rl.baselines import VNDPolicy
+from tsp_rl.baselines import RandomMovePolicy, VNDPolicy
+from tsp_rl.environment import PositionTSPEnv
 from tsp_rl.evaluation import (
     BASELINES,
+    POSITION_BASELINES,
     env_options,
     evaluate_episode,
     first_local_optimum_iteration,
     make_policy,
+    method_env_options,
     wasted_actions,
 )
 from tsp_rl.instances import (
@@ -40,9 +43,10 @@ def test_baselines_share_start_and_budget():
     coordinates = instance_coordinates(6, 0, 1234)
     distances = distance_matrix(coordinates)
     initial_length = tour_length(nearest_neighbor_tour(distances), distances)
-    for method in BASELINES:
+    for method in (*BASELINES, *POSITION_BASELINES):
         policy = make_policy(method, np.random.default_rng(4))
-        rows = evaluate_episode(coordinates, policy, initial_length, 12)
+        options = method_env_options(method, {}, kicks=False, max_size=8)
+        rows = evaluate_episode(coordinates, policy, initial_length, 12, **options)
         assert [row["iteration"] for row in rows] == list(range(1, 13))
         assert all(row["starting_length"] == initial_length for row in rows)
         lengths = [initial_length, *(row["length"] for row in rows)]
@@ -78,6 +82,7 @@ def test_agent_is_evaluated_in_its_training_setting(tmp_path, monkeypatch):
     config.write_text(
         "[experiment]\ntest_instances_per_size = 1\n"
         '[agents.dqn_kicks]\nalgorithm = "dqn"\nextended_state = true\nkicks = true\n'
+        "positions = false\n"
     )
     monkeypatch.setattr(
         sys,
@@ -104,12 +109,94 @@ def test_vnd_policy_schedule():
     """VND advances after a failure, stays on swap, and restarts on success."""
     policy = VNDPolicy()
     observation = np.zeros(0)  # VND ignores the state.
+    mask = np.ones(len(OPERATORS), dtype=bool)
     choices = []
     for improved in (False, False, False, True, False, True):
-        choices.append(OPERATORS[policy.choose(observation)])
+        choices.append(OPERATORS[policy.choose(observation, mask)])
         policy.update(improved)
     assert choices == ["2opt", "relocate", "swap", "swap", "2opt", "relocate"]
-    assert OPERATORS[policy.choose(observation)] == "2opt"
+    assert OPERATORS[policy.choose(observation, mask)] == "2opt"
+
+
+def test_random_move_policy_draws_allowed_moves_of_every_operator():
+    """The single-move control acts only through the environment's mask."""
+    max_size = 10
+    env = PositionTSPEnv(sizes=(8,), budget=100, max_size=max_size)
+    observation, _ = env.reset(seed=0)
+    policy = RandomMovePolicy(np.random.default_rng(0))
+    operators = set()
+    for _ in range(100):
+        mask = env.action_masks()
+        action = policy.choose(observation, mask)
+        assert mask[action]
+        operators.add(OPERATORS[action // max_size**2])
+        observation, _, _, _, _ = env.step(action)
+    assert operators == set(OPERATORS)
+
+
+def test_single_move_episode_counts_one_evaluation_per_iteration():
+    """Position-choice episodes spend the same budget, one move per iteration."""
+    coordinates = instance_coordinates(20, 0, 1234)
+    options = method_env_options("random_move", {}, kicks=False, max_size=50)
+    assert options["positions"] == 50
+    policy = make_policy("random_move", np.random.default_rng(3))
+    rows = evaluate_episode(coordinates, policy, 1.0, 60, **options)
+    assert [row["evaluated_moves"] for row in rows] == [1] * 60
+    assert rows[-1]["cumulative_evaluated_moves"] == 60
+    with pytest.raises(ValueError, match="neither"):
+        evaluate_episode(
+            coordinates,
+            policy,
+            1.0,
+            5,
+            seed=0,
+            **method_env_options("random_move", {}, kicks=True, max_size=50),
+        )
+
+
+def test_single_move_baseline_is_rejected_with_kicks(tmp_path, monkeypatch):
+    """Single-move methods have no kick setting."""
+    config = tmp_path / "experiment.toml"
+    config.write_text("[experiment]\ntest_instances_per_size = 1\n")
+    argv = ["evaluate", "--config", str(config), "--split", "test", "--kicks"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--methods", "random_move"])
+    with pytest.raises(SystemExit, match="2"):
+        main()
+
+
+def test_default_methods_follow_the_kick_setting(tmp_path, monkeypatch):
+    """By default every baseline runs, single-move ones only without kicks."""
+    config = tmp_path / "experiment.toml"
+    config.write_text(
+        "[experiment]\n"
+        "budget = 2\n"
+        "test_sizes = [6]\n"
+        "train_max_size = 8\n"
+        "validation_seed = 1\n"
+        "test_seed = 2\n"
+        "validation_instances_per_size = 1\n"
+        "test_instances_per_size = 1\n"
+        "reference_solution_limit = 1\n"
+    )
+    monkeypatch.setattr(reference_module, "solve_reference", fake_reference)
+    expected = {False: {*BASELINES, *POSITION_BASELINES}, True: set(BASELINES)}
+    for kicks, methods in expected.items():
+        output = tmp_path / f"kicks_{kicks}.csv"
+        argv = [
+            "evaluate",
+            "--config",
+            str(config),
+            "--split",
+            "test",
+            "--output",
+            str(output),
+            "--reference-cache",
+            str(tmp_path / "references.csv"),
+        ]
+        monkeypatch.setattr(sys, "argv", [*argv, *(["--kicks"] if kicks else [])])
+        main()
+        with output.open(newline="") as handle:
+            assert {row["method"] for row in csv.DictReader(handle)} == methods
 
 
 def test_vnd_episode_follows_its_schedule():
@@ -211,6 +298,7 @@ def test_split_uses_its_own_instance_count(tmp_path, monkeypatch):
         "[experiment]\n"
         "budget = 2\n"
         "test_sizes = [5]\n"
+        "train_max_size = 5\n"
         "validation_seed = 1\n"
         "test_seed = 2\n"
         "validation_instances_per_size = 2\n"

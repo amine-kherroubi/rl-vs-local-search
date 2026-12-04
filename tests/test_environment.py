@@ -4,9 +4,22 @@ import numpy as np
 import pytest
 
 import tsp_rl.environment as environment_module
-from tsp_rl.environment import GAIN_WINDOW, TSPEnv
+from tsp_rl.environment import (
+    GAIN_WINDOW,
+    POSITION_FEATURES,
+    PositionTSPEnv,
+    TSPEnv,
+    make_env,
+)
 from tsp_rl.instances import tour_length
-from tsp_rl.operators import OPERATORS, TOLERANCE, Move, apply_move, best_move
+from tsp_rl.operators import (
+    OPERATORS,
+    TOLERANCE,
+    Move,
+    apply_move,
+    best_move,
+    move_positions,
+)
 
 
 def test_reset_rejects_non_finite_coordinates():
@@ -169,3 +182,99 @@ def test_kick_options_are_checked():
     env = TSPEnv(sizes=(5,), kick_operators=frozenset(OPERATORS))
     with pytest.raises(ValueError, match="at least"):
         env.reset(seed=0)
+
+
+def position_action(operator: str, first: int, second: int, max_size: int) -> int:
+    """Number a move as the position-choice environment does."""
+    return (OPERATORS.index(operator) * max_size + first) * max_size + second
+
+
+def test_position_step_evaluates_and_applies_only_the_chosen_move():
+    """One position-choice iteration costs one evaluation and acts like TSPEnv.
+
+    Choosing each neighborhood's best move replays the tours of
+    test_step_applies_best_move_of_chosen_neighborhood, where both outcomes occur.
+    """
+    max_size = 15
+    env = PositionTSPEnv(sizes=(12,), budget=60, max_size=max_size)
+    env.reset(seed=5)
+    actions = np.random.default_rng(0).integers(len(OPERATORS), size=60)
+    outcomes = set()
+    for step, action in enumerate(actions):
+        before = env.tour.copy()
+        move = best_move(OPERATORS[action], before, env.distances)
+        _, reward, terminated, truncated, info = env.step(
+            position_action(move.operator, move.first, move.second, max_size)
+        )
+        improves = move.gain > TOLERANCE
+        outcomes.add(improves)
+        expected_tour = apply_move(before, move) if improves else before
+        np.testing.assert_array_equal(info["tour"], expected_tour)
+        assert reward == pytest.approx(move.gain if improves else 0.0, abs=1e-12)
+        assert info["applied"] == improves
+        assert info["evaluated_moves"] == 1
+        assert info["operator"] == move.operator
+        assert terminated == (step == 59)
+        assert not truncated
+    assert outcomes == {True, False}
+
+
+def test_position_mask_allows_each_move_until_it_fails_on_the_tour():
+    """Masks hide moves outside the instance, and failed moves until it changes."""
+    size, max_size = 6, 8
+    env = PositionTSPEnv(sizes=(size,), budget=200, max_size=max_size)
+    env.reset(seed=1)
+    moves = {
+        position_action(operator, first, second, max_size)
+        for operator in OPERATORS
+        for first, second in zip(*move_positions(operator, size), strict=True)
+    }
+    assert len(moves) == env.action_masks().sum()
+    for invalid in (("swap", 0, size), ("2opt", 0, 1), ("relocate", 3, 2)):
+        with pytest.raises(ValueError, match="Invalid move"):
+            env.step(position_action(*invalid, max_size))
+    rng = np.random.default_rng(2)
+    failed: set[int] = set()
+    for _ in range(200):
+        allowed = set(np.flatnonzero(env.action_masks()).tolist())
+        # Once every move has failed, any move is an equally certain no-op.
+        assert allowed == ((moves - failed) or moves)
+        action = int(rng.choice(sorted(allowed)))
+        _, _, _, _, info = env.step(action)
+        failed = set() if info["applied"] else failed | {action}
+    env.tried[:] = env.valid
+    assert set(np.flatnonzero(env.action_masks()).tolist()) == moves
+
+
+def test_position_state_lists_cities_in_tour_order():
+    """After the specified state, each tour position gives its city and edge."""
+    size, max_size = 7, 10
+    env = PositionTSPEnv(sizes=(size,), budget=5, max_size=max_size)
+    observation, _ = env.reset(seed=3)
+    base = 2 * len(OPERATORS) + 2
+    assert observation.shape == env.observation_space.shape
+    assert observation.shape == (base + POSITION_FEATURES * max_size,)
+    specified, _ = TSPEnv(sizes=(size,), budget=5).reset(seed=3)
+    np.testing.assert_array_equal(observation[:base], specified)
+    positions = observation[base:].reshape(max_size, POSITION_FEATURES)
+    tour = env.tour
+    edges = env.distances[tour, np.roll(tour, -1)]
+    np.testing.assert_allclose(positions[:size, :2], env.coordinates[tour], rtol=1e-6)
+    np.testing.assert_allclose(positions[:size, 2], edges, rtol=1e-6)
+    np.testing.assert_array_equal(positions[:size, 3], 1)
+    np.testing.assert_array_equal(positions[size:], 0)
+
+
+def test_position_options_are_checked():
+    """States are padded to max_size, and position choice has no kicks."""
+    with pytest.raises(ValueError, match="max_size"):
+        PositionTSPEnv(sizes=(20,), max_size=10)
+    env = PositionTSPEnv(sizes=(5,), max_size=6)
+    with pytest.raises(ValueError, match="at most"):
+        env.reset(options={"coordinates": np.random.default_rng(0).random((7, 2))})
+    with pytest.raises(ValueError, match="neither"):
+        make_env((8,), 10, kick_operators=frozenset(OPERATORS), positions=8)
+    with pytest.raises(ValueError, match="neither"):
+        make_env((8,), 10, extended_state=True, positions=8)
+    assert type(make_env((8,), 10)) is TSPEnv
+    assert type(make_env((8,), 10, positions=8)) is PositionTSPEnv

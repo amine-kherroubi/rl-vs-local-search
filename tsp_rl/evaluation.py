@@ -6,14 +6,20 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
-from tsp_rl.baselines import RandomPolicy, TwoOptPolicy, VNDPolicy
-from tsp_rl.environment import TSPEnv
+from tsp_rl.baselines import RandomMovePolicy, RandomPolicy, TwoOptPolicy, VNDPolicy
+from tsp_rl.environment import make_env
 from tsp_rl.operators import OPERATORS
 
 if TYPE_CHECKING:
     from stable_baselines3.common.base_class import BaseAlgorithm
 
+# Baselines that choose a whole neighborhood per iteration, as the operator
+# agents do.
 BASELINES = ("2opt", "random", "vnd")
+# Baselines that choose a single move per iteration, as the position agent does.
+POSITION_BASELINES = ("random_move",)
+# Algorithms whose policy acts only among the actions the environment allows.
+MASKED_ALGORITHMS = frozenset({"maskable_ppo"})
 # Appended to an instance's seed so the random policy and the kicks draw from
 # separate streams that do not depend on the order in which methods run.
 POLICY_STREAM = 9001
@@ -21,10 +27,10 @@ KICK_STREAM = 9002
 
 
 class Policy(Protocol):
-    """Pick an operator each iteration and hear whether the tour changed."""
+    """Pick an action each iteration and hear whether the tour changed."""
 
-    def choose(self, observation: np.ndarray) -> int:
-        """Return the action for the next iteration."""
+    def choose(self, observation: np.ndarray, action_mask: np.ndarray) -> int:
+        """Return the action for the next iteration, among allowed actions."""
 
     def update(self, changed: bool) -> None:
         """Record whether the last step improved or kicked the tour."""
@@ -33,12 +39,18 @@ class Policy(Protocol):
 class ModelPolicy:
     """Act greedily with a trained Stable-Baselines3 model."""
 
-    def __init__(self, model: "BaseAlgorithm") -> None:
+    def __init__(self, model: "BaseAlgorithm", *, masked: bool = False) -> None:
         self.model = model
+        self.masked = masked
 
-    def choose(self, observation: np.ndarray) -> int:
-        """Return the model's deterministic action."""
-        action, _ = self.model.predict(observation, deterministic=True)
+    def choose(self, observation: np.ndarray, action_mask: np.ndarray) -> int:
+        """Return the model's deterministic action, among allowed ones if masked."""
+        if self.masked:
+            action, _ = self.model.predict(
+                observation, deterministic=True, action_masks=action_mask
+            )
+        else:
+            action, _ = self.model.predict(observation, deterministic=True)
         return int(action)
 
     def update(self, changed: bool) -> None:
@@ -48,6 +60,10 @@ class ModelPolicy:
 def algorithm_class(name: str) -> type["BaseAlgorithm"]:
     """Return the Stable-Baselines3 class of a configured algorithm."""
     # Imported here so that baseline-only runs never load PyTorch.
+    if name == "maskable_ppo":
+        from sb3_contrib import MaskablePPO
+
+        return MaskablePPO
     from stable_baselines3 import DQN, PPO
 
     classes = {"dqn": DQN, "ppo": PPO}
@@ -57,7 +73,11 @@ def algorithm_class(name: str) -> type["BaseAlgorithm"]:
 
 
 def make_policy(
-    method: str, rng: np.random.Generator, model: "BaseAlgorithm | None" = None
+    method: str,
+    rng: np.random.Generator,
+    model: "BaseAlgorithm | None" = None,
+    *,
+    masked: bool = False,
 ) -> Policy:
     """Build a baseline by name, or wrap an agent's trained model."""
     if method == "2opt":
@@ -66,9 +86,11 @@ def make_policy(
         return RandomPolicy(rng)
     if method == "vnd":
         return VNDPolicy()
+    if method == "random_move":
+        return RandomMovePolicy(rng)
     if model is None:
         raise ValueError(f"{method} is not a baseline, so it needs a trained model")
-    return ModelPolicy(model)
+    return ModelPolicy(model, masked=masked)
 
 
 def method_operators(method: str) -> frozenset[str]:
@@ -76,17 +98,42 @@ def method_operators(method: str) -> frozenset[str]:
     return frozenset({"2opt"}) if method == "2opt" else frozenset(OPERATORS)
 
 
-def env_options(method: str, *, extended_state: bool, kicks: bool) -> dict[str, Any]:
+def env_options(
+    method: str, *, extended_state: bool, kicks: bool, positions: int | None = None
+) -> dict[str, Any]:
     """Return a method's environment options.
 
     In the kick setting each method kicks once all of its own operators have
     failed on the current tour, so 2-opt local search never wastes a step
-    waiting for neighborhoods it does not use.
+    waiting for neighborhoods it does not use. ``positions`` selects the
+    position-choice environment, padded to that many cities.
     """
     return {
         "extended_state": extended_state,
         "kick_operators": method_operators(method) if kicks else None,
+        "positions": positions,
     }
+
+
+def method_env_options(
+    method: str, agents: dict[str, dict], *, kicks: bool, max_size: int
+) -> dict[str, Any]:
+    """Return the environment options of a baseline or of a configured agent.
+
+    Position-choice methods pad their state to ``max_size`` cities, the largest
+    training size, so one trained policy serves every test size.
+    """
+    agent = agents.get(method)
+    if agent is None:
+        extended_state, positions = False, method in POSITION_BASELINES
+    else:
+        extended_state, positions = agent["extended_state"], agent["positions"]
+    return env_options(
+        method,
+        extended_state=extended_state,
+        kicks=kicks,
+        positions=max_size if positions else None,
+    )
 
 
 def policy_rng(split_seed: int, size: int, index: int) -> np.random.Generator:
@@ -115,6 +162,7 @@ def evaluate_episode(
     *,
     extended_state: bool = False,
     kick_operators: frozenset[str] | None = None,
+    positions: int | None = None,
     seed: int | None = None,
 ) -> list[dict[str, Any]]:
     """Run one policy through the shared environment for every budgeted step.
@@ -124,18 +172,19 @@ def evaluate_episode(
     """
     if kick_operators is not None and seed is None:
         raise ValueError("Kicks are random: pass a seed to repeat the episode")
-    env = TSPEnv(
-        sizes=(len(coordinates),),
-        budget=budget,
+    env = make_env(
+        (len(coordinates),),
+        budget,
         extended_state=extended_state,
         kick_operators=kick_operators,
+        positions=positions,
     )
     observation, initial = env.reset(seed=seed, options={"coordinates": coordinates})
     rows = []
     evaluated = 0
     start = time.perf_counter()
     for iteration in range(1, budget + 1):
-        action = policy.choose(observation)
+        action = policy.choose(observation, env.action_masks())
         observation, _, terminated, truncated, info = env.step(action)
         policy.update(info["applied"] or info["kicked"])
         evaluated += info["evaluated_moves"]

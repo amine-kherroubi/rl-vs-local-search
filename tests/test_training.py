@@ -1,4 +1,4 @@
-"""Check agent integration without starting a training run."""
+"""Check agent integration without starting a full training run."""
 
 import csv
 import inspect
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from sb3_contrib import MaskablePPO
 from stable_baselines3 import DQN, PPO
 
 from scripts.train import (
@@ -16,8 +17,8 @@ from scripts.train import (
     validation_cases,
     write_training_summary,
 )
-from tsp_rl.environment import TSPEnv
-from tsp_rl.evaluation import env_options
+from tsp_rl.environment import TSPEnv, make_env
+from tsp_rl.evaluation import MASKED_ALGORITHMS, ModelPolicy, method_env_options
 
 
 class CountingCache:
@@ -65,6 +66,35 @@ def test_validation_references_are_prepared_once(tmp_path):
     )
 
 
+def test_position_agent_trains_and_validates_with_action_masks(tmp_path):
+    """MaskablePPO acts only through the masks, in training and in validation.
+
+    The environment rejects any move that is not on the instance, so a masking
+    gap anywhere would stop this short run with an error.
+    """
+    config = {
+        "test_sizes": [6],
+        "validation_instances_per_size": 1,
+        "validation_seed": 5,
+    }
+    cases = validation_cases(config, CountingCache())
+    env = make_env((6, 7), 4, positions=8)
+    model = MaskablePPO(
+        "MlpPolicy", env, n_steps=16, batch_size=8, n_epochs=1, seed=0, device="cpu"
+    )
+    callback = ValidationCallback(
+        cases,
+        budget=4,
+        interval=8,
+        model_path=tmp_path / "model",
+        episode_options={"positions": 8},
+        masked=True,
+    )
+    model.learn(total_timesteps=16, callback=callback)
+    assert [step for step, _ in callback.scores] == [8, 16]
+    assert (tmp_path / "model.zip").exists()
+
+
 def test_replay_buffer_stores_the_budget_end_as_terminal():
     """DQN must not bootstrap past the last step, whose state says no time is left.
 
@@ -107,11 +137,14 @@ def test_dqn_config_uses_library_defaults_except_discount():
     assert config["gamma"] == 1.0
 
 
-def test_ppo_config_uses_library_defaults_except_discount():
-    """PPO starts, like DQN, from the pinned SB3 defaults with gamma one."""
+@pytest.mark.parametrize(
+    ("section", "algorithm"), [("ppo", PPO), ("maskable_ppo", MaskablePPO)]
+)
+def test_ppo_configs_use_library_defaults_except_discount(section, algorithm):
+    """PPO agents start, like DQN, from the pinned library defaults with gamma one."""
     with Path("configs/experiment.toml").open("rb") as handle:
-        config = tomllib.load(handle)["ppo"]
-    defaults = inspect.signature(PPO.__init__).parameters
+        config = tomllib.load(handle)[section]
+    defaults = inspect.signature(algorithm.__init__).parameters
     for name, value in config.items():
         if name not in (*TRAINING_KEYS, "gamma"):
             assert value == defaults[name].default, name
@@ -127,13 +160,23 @@ def test_every_configured_agent_builds_and_acts():
         "algorithm": "dqn",
         "extended_state": False,
         "kicks": False,
+        "positions": False,
     }
     for name, agent in config["agents"].items():
-        options = env_options(
-            name, extended_state=agent["extended_state"], kicks=agent["kicks"]
+        masked = agent["algorithm"] in MASKED_ALGORITHMS
+        # Only masks keep a position-choice policy on the instance's moves.
+        assert masked or not agent["positions"]
+        options = method_env_options(
+            name,
+            config["agents"],
+            kicks=agent["kicks"],
+            max_size=config["experiment"]["train_max_size"],
         )
-        env = TSPEnv(sizes=(20,), budget=3, **options)
+        env = make_env((20,), 3, **options)
         model = build_model(agent["algorithm"], config[agent["algorithm"]], env, 0)
         observation, _ = env.reset(seed=0)
-        action, _ = model.predict(observation, deterministic=True)
-        assert env.action_space.contains(int(action))
+        action = ModelPolicy(model, masked=masked).choose(
+            observation, env.action_masks()
+        )
+        assert env.action_masks()[action]
+        env.step(action)

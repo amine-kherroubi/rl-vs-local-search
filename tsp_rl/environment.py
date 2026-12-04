@@ -16,13 +16,19 @@ from tsp_rl.operators import (
     KICK_MIN_SIZE,
     OPERATORS,
     TOLERANCE,
+    Move,
     apply_move,
     best_move,
+    evaluate_move,
     kick,
+    move_positions,
 )
 
 # Iterations summed in the observation's recent gain of each operator.
 GAIN_WINDOW = 10
+# Per tour position in the position-choice state: the city's two coordinates,
+# the length of the edge leaving it, and whether it holds a city, not padding.
+POSITION_FEATURES = 4
 
 
 class TSPEnv(gym.Env):
@@ -133,16 +139,24 @@ class TSPEnv(gym.Env):
         self.failed.fill(False)
         return self._observation(), {"length": self.length, "tour": self.tour.copy()}
 
+    def action_masks(self) -> np.ndarray:
+        """Allow every operator: each can always scan its neighborhood."""
+        return np.ones(len(OPERATORS), dtype=bool)
+
+    def _select_move(self, action: int) -> tuple[int, Move]:
+        """Return the chosen operator's index and its best move on the tour."""
+        if not self.action_space.contains(action):
+            raise ValueError(f"Invalid action: {action}")
+        index = int(action)
+        return index, best_move(OPERATORS[index], self.tour, self.distances)
+
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
-        """Evaluate one neighborhood, apply its best improving move, maybe kick."""
+        """Evaluate the chosen action, apply an improving move, maybe kick."""
         if self.tour is None or self.distances is None:
             raise RuntimeError("Call reset before step")
         if self.steps >= self.budget:
             raise RuntimeError("Episode has ended")
-        if not self.action_space.contains(action):
-            raise ValueError(f"Invalid action: {action}")
-        index = int(action)
-        move = best_move(OPERATORS[index], self.tour, self.distances)
+        index, move = self._select_move(action)
         previous_length, previous_best = self.length, self.best_length
         applied = move.gain > TOLERANCE
         if applied:
@@ -180,3 +194,123 @@ class TSPEnv(gym.Env):
                 "operator": move.operator,
             },
         )
+
+
+def valid_moves(size: int, max_size: int) -> np.ndarray:
+    """Flag the position-choice actions that are moves on ``size`` cities."""
+    valid = np.zeros((len(OPERATORS), max_size, max_size), dtype=bool)
+    for index, operator in enumerate(OPERATORS):
+        first, second = move_positions(operator, size)
+        valid[index, first, second] = True
+    return valid.ravel()
+
+
+class PositionTSPEnv(TSPEnv):
+    """Choose an operator and the positions of its move: one move per step.
+
+    The specification's advanced extension, after da Costa et al., whose policy
+    points at the two tour positions of a 2-opt move. Action
+    ``(operator * max_size + first) * max_size + second`` is the move of that
+    operator at positions ``first`` and ``second``, numbered as in
+    ``move_positions``. Only that move is evaluated, and as in ``TSPEnv`` it is
+    applied only if it shortens the tour.
+
+    The observation is the specified state, then for each tour position, in tour
+    order and zero-padded to ``max_size``, the coordinates of its city, the
+    length of the edge leaving it and a flag that the position holds a city.
+    ``action_masks`` allows the instance's moves that have not yet failed on the
+    current tour: rerunning one is a certain no-op, a "wasted action" in
+    Kallestad's thesis.
+    """
+
+    def __init__(
+        self,
+        sizes: tuple[int, ...] = (20, 35, 50),
+        budget: int = 200,
+        *,
+        max_size: int = 50,
+    ) -> None:
+        super().__init__(sizes, budget)
+        if max(sizes) > max_size:
+            raise ValueError("Sizes must not exceed max_size")
+        self.max_size = max_size
+        self.action_space = spaces.Discrete(len(OPERATORS) * max_size**2)
+        features = self.observation_space.shape[0] + POSITION_FEATURES * max_size
+        self.observation_space = spaces.Box(
+            -np.inf, np.inf, shape=(features,), dtype=np.float32
+        )
+        self.valid = np.zeros(self.action_space.n, dtype=bool)
+        self.tried = np.zeros(self.action_space.n, dtype=bool)
+
+    def _observation(self) -> np.ndarray:
+        size = len(self.tour)
+        positions = np.zeros((self.max_size, POSITION_FEATURES), dtype=np.float32)
+        positions[:size, :2] = self.coordinates[self.tour]
+        positions[:size, 2] = self.distances[self.tour, np.roll(self.tour, -1)]
+        positions[:size, 3] = 1.0
+        return np.concatenate((super()._observation(), positions.ravel()))
+
+    def reset(
+        self, *, seed: int | None = None, options: dict | None = None
+    ) -> tuple[np.ndarray, dict]:
+        """Reset like ``TSPEnv``; the instance must fit in ``max_size`` cities."""
+        if (
+            options is not None
+            and "coordinates" in options
+            and len(options["coordinates"]) > self.max_size
+        ):
+            raise ValueError(f"Instances may have at most {self.max_size} cities")
+        observation, info = super().reset(seed=seed, options=options)
+        self.valid = valid_moves(len(self.tour), self.max_size)
+        self.tried.fill(False)
+        return observation, info
+
+    def action_masks(self) -> np.ndarray:
+        """Allow the instance's moves that have not failed on the current tour.
+
+        Once all of them have failed, the tour is a local optimum of every
+        operator, and every move is an equally certain no-op.
+        """
+        untried = self.valid & ~self.tried
+        return untried if untried.any() else self.valid.copy()
+
+    def _select_move(self, action: int) -> tuple[int, Move]:
+        """Return the chosen operator's index and its move at the chosen positions."""
+        if not self.action_space.contains(action) or not self.valid[int(action)]:
+            raise ValueError(f"Invalid move for this instance: {action}")
+        index, position = divmod(int(action), self.max_size**2)
+        first, second = divmod(position, self.max_size)
+        move = evaluate_move(
+            OPERATORS[index], self.tour, self.distances, first, second
+        )
+        return index, move
+
+    def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
+        """Evaluate and maybe apply one move, remembering it if it failed."""
+        result = super().step(action)
+        if result[4]["applied"]:
+            self.tried.fill(False)
+        else:
+            self.tried[int(action)] = True
+        return result
+
+
+def make_env(
+    sizes: tuple[int, ...],
+    budget: int,
+    *,
+    extended_state: bool = False,
+    kick_operators: frozenset[str] | None = None,
+    positions: int | None = None,
+) -> TSPEnv:
+    """Build the operator environment, or with ``positions`` the position one.
+
+    ``positions`` is the number of cities that the position-choice state pads to.
+    """
+    if positions is None:
+        return TSPEnv(
+            sizes, budget, extended_state=extended_state, kick_operators=kick_operators
+        )
+    if extended_state or kick_operators is not None:
+        raise ValueError("Position choice has neither the extended state nor kicks")
+    return PositionTSPEnv(sizes, budget, max_size=positions)

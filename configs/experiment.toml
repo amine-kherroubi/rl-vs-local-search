@@ -39,32 +39,61 @@ ent_coef = 0.0
 vf_coef = 0.5
 max_grad_norm = 0.5
 
+# sb3-contrib MaskablePPO, for the position-choice agent: its defaults, which
+# are PPO's, except the discount.
+[maskable_ppo]
+training_steps = 100000
+gamma = 1.0
+validation_every_steps = 10000
+learning_rate = 0.0003
+n_steps = 2048
+batch_size = 64
+n_epochs = 10
+gae_lambda = 0.95
+clip_range = 0.2
+ent_coef = 0.0
+vf_coef = 0.5
+max_grad_norm = 0.5
+
 # Trained agents, each with the five training seeds. "dqn" is the specified
 # agent and state behind H1 and H2; the others are extensions reported apart.
 # extended_state adds, per operator, whether it already failed on the current
 # tour, and the best length found. kicks trains for the iterated local search
-# setting, evaluated with `evaluate.py --kicks`.
+# setting, evaluated with `evaluate.py --kicks`. positions is the advanced
+# extension: the agent also chooses where to apply the operator, one move per
+# iteration, with states padded to train_max_size cities.
 [agents.dqn]
 algorithm = "dqn"
 extended_state = false
 kicks = false
+positions = false
 
 [agents.ppo]
 algorithm = "ppo"
 extended_state = false
 kicks = false
+positions = false
 
 [agents.dqn_extended]
 algorithm = "dqn"
 extended_state = true
 kicks = false
+positions = false
 
 [agents.ppo_extended]
 algorithm = "ppo"
 extended_state = true
 kicks = false
+positions = false
 
 [agents.dqn_kicks]
 algorithm = "dqn"
 extended_state = true
 kicks = true
+positions = false
+
+[agents.ppo_positions]
+algorithm = "maskable_ppo"
+extended_state = false
+kicks = false
+positions = true

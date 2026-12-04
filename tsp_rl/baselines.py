@@ -10,7 +10,7 @@ TWO_OPT = OPERATORS.index("2opt")
 class TwoOptPolicy:
     """Always select the best-improvement 2-opt neighborhood."""
 
-    def choose(self, observation: np.ndarray) -> int:
+    def choose(self, observation: np.ndarray, action_mask: np.ndarray) -> int:
         """Return the 2-opt action."""
         return TWO_OPT
 
@@ -24,7 +24,7 @@ class RandomPolicy:
     def __init__(self, rng: np.random.Generator) -> None:
         self.rng = rng
 
-    def choose(self, observation: np.ndarray) -> int:
+    def choose(self, observation: np.ndarray, action_mask: np.ndarray) -> int:
         """Draw one action from the supplied generator."""
         return int(self.rng.integers(len(OPERATORS)))
 
@@ -38,7 +38,7 @@ class VNDPolicy:
     def __init__(self) -> None:
         self.operator = TWO_OPT
 
-    def choose(self, observation: np.ndarray) -> int:
+    def choose(self, observation: np.ndarray, action_mask: np.ndarray) -> int:
         """Return the current neighborhood."""
         return self.operator
 
@@ -48,3 +48,26 @@ class VNDPolicy:
             self.operator = TWO_OPT
         else:
             self.operator = min(self.operator + 1, len(OPERATORS) - 1)
+
+
+class RandomMovePolicy:
+    """Pick an operator uniformly, then one of its allowed moves uniformly.
+
+    The control for the position-choosing agent, as random selection is for the
+    operator agents. Drawing the operator first keeps relocate, whose
+    neighborhood is about twice as large, from dominating the choice.
+    """
+
+    def __init__(self, rng: np.random.Generator) -> None:
+        self.rng = rng
+
+    def choose(self, observation: np.ndarray, action_mask: np.ndarray) -> int:
+        """Draw one allowed move from the supplied generator."""
+        # Position-choice actions are numbered operator by operator.
+        moves = action_mask.reshape(len(OPERATORS), -1)
+        operator = int(self.rng.choice(np.flatnonzero(moves.any(axis=1))))
+        move = int(self.rng.choice(np.flatnonzero(moves[operator])))
+        return operator * moves.shape[1] + move
+
+    def update(self, changed: bool) -> None:
+        """Accept an outcome without changing this random policy."""

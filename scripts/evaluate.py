@@ -7,12 +7,14 @@ from pathlib import Path
 
 from tsp_rl.evaluation import (
     BASELINES,
+    MASKED_ALGORITHMS,
+    POSITION_BASELINES,
     algorithm_class,
-    env_options,
     episode_seed,
     evaluate_episode,
     first_local_optimum_iteration,
     make_policy,
+    method_env_options,
     policy_rng,
 )
 from tsp_rl.instances import instance_coordinates
@@ -61,8 +63,8 @@ def main() -> None:
     parser.add_argument(
         "--methods",
         nargs="+",
-        default=list(BASELINES),
-        help="Baselines, plus at most one agent from the config's [agents]",
+        help="Baselines, plus at most one agent from the config's [agents]; "
+        "by default, every baseline of the setting",
     )
     parser.add_argument(
         "--kicks",
@@ -81,21 +83,26 @@ def main() -> None:
         "--reference-cache", type=Path, default=Path("results/references.csv")
     )
     args = parser.parse_args()
+    # Single-move baselines have no kick setting.
+    methods = args.methods or [*BASELINES, *([] if args.kicks else POSITION_BASELINES)]
+    baselines = {*BASELINES, *POSITION_BASELINES}
     if args.pilot_summary is not None:
         if args.split != "validation" or any(
-            method not in BASELINES for method in args.methods
+            method not in baselines for method in methods
         ):
             parser.error("--pilot-summary requires validation baseline methods")
+    if args.kicks and any(method in POSITION_BASELINES for method in methods):
+        parser.error("single-move baselines do not run with --kicks")
     with args.config.open("rb") as handle:
         config = tomllib.load(handle)
     experiment = config["experiment"]
     # A config used only for baselines needs no agents.
     agents = config.get("agents", {})
-    known = {*BASELINES, *agents}
-    unknown = [method for method in args.methods if method not in known]
+    known = {*baselines, *agents}
+    unknown = [method for method in methods if method not in known]
     if unknown:
         parser.error(f"unknown methods: {', '.join(unknown)}")
-    trained = [method for method in args.methods if method in agents]
+    trained = [method for method in methods if method in agents]
     if len(trained) > 1:
         parser.error("evaluate at most one agent per run")
     count = (
@@ -105,7 +112,7 @@ def main() -> None:
     )
     if count < 1:
         parser.error("--instances must be positive")
-    model = None
+    model, masked = None, False
     if trained:
         agent = agents[trained[0]]
         if args.model is None or args.training_seed is None:
@@ -117,6 +124,14 @@ def main() -> None:
 
         torch.set_num_threads(1)
         model = algorithm_class(agent["algorithm"]).load(args.model, device="cpu")
+        masked = agent["algorithm"] in MASKED_ALGORITHMS
+    # Each method runs in the environment and state it was built or trained for.
+    method_options = {
+        method: method_env_options(
+            method, agents, kicks=args.kicks, max_size=experiment["train_max_size"]
+        )
+        for method in methods
+    }
     split_seed = experiment[f"{args.split}_seed"]
     output = args.output or Path(f"results/{args.split}.csv")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -135,13 +150,12 @@ def main() -> None:
                     "instance": index,
                     "instance_key": coordinate_key(coordinates),
                 }
-                for method in args.methods:
-                    extended = method in agents and agents[method]["extended_state"]
-                    options = env_options(
-                        method, extended_state=extended, kicks=args.kicks
-                    )
+                for method in methods:
                     policy = make_policy(
-                        method, policy_rng(split_seed, size, index), model
+                        method,
+                        policy_rng(split_seed, size, index),
+                        model,
+                        masked=masked,
                     )
                     episode_rows = evaluate_episode(
                         coordinates,
@@ -149,7 +163,7 @@ def main() -> None:
                         reference_length,
                         experiment["budget"],
                         seed=episode_seed(split_seed, size, index),
-                        **options,
+                        **method_options[method],
                     )
                     training_seed = args.training_seed if method in agents else ""
                     writer.writerows(
@@ -162,7 +176,8 @@ def main() -> None:
                         }
                         for row in episode_rows
                     )
-                    if args.pilot_summary is not None:
+                    # A failed single move does not prove a local optimum.
+                    if args.pilot_summary is not None and method in BASELINES:
                         optimum = first_local_optimum_iteration(episode_rows, method)
                         pilot_rows.append(
                             {

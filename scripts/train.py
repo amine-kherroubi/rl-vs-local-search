@@ -12,13 +12,14 @@ import torch
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback
 
-from tsp_rl.environment import TSPEnv
+from tsp_rl.environment import TSPEnv, make_env
 from tsp_rl.evaluation import (
+    MASKED_ALGORITHMS,
     ModelPolicy,
     algorithm_class,
-    env_options,
     episode_seed,
     evaluate_episode,
+    method_env_options,
 )
 from tsp_rl.instances import instance_coordinates
 from tsp_rl.reference import ReferenceCache
@@ -41,14 +42,17 @@ class ValidationCallback(BaseCallback):
         interval: int,
         model_path: Path,
         episode_options: dict[str, Any] | None = None,
+        *,
+        masked: bool = False,
     ) -> None:
         super().__init__()
         self.cases = cases
         self.budget = budget
         self.interval = interval
         self.model_path = model_path
-        # Validation must use the state and kicks the agent trains with.
+        # Validation must use the state, kicks and action masks of training.
         self.episode_options = {} if episode_options is None else episode_options
+        self.masked = masked
         self.best_gap = float("inf")
         self.best_step = 0
         self.scores: list[tuple[int, float]] = []
@@ -57,7 +61,7 @@ class ValidationCallback(BaseCallback):
     def validate(self) -> float:
         """Evaluate on fixed validation instances, never on test instances."""
         start = time.perf_counter()
-        policy = ModelPolicy(self.model)
+        policy = ModelPolicy(self.model, masked=self.masked)
         gaps = []
         for coordinates, reference_length, seed in self.cases:
             rows = evaluate_episode(
@@ -167,16 +171,22 @@ def main() -> None:
     if args.seed not in experiment["training_seeds"]:
         parser.error("--seed must be listed in training_seeds")
     agent = agents[args.agent]
+    masked = agent["algorithm"] in MASKED_ALGORITHMS
+    if agent["positions"] and not masked:
+        parser.error("a position-choice agent needs an algorithm with action masks")
     hyperparameters = config[agent["algorithm"]]
     args.output_dir.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
     cache = ReferenceCache(args.reference_cache, experiment["reference_solution_limit"])
     cases = validation_cases(experiment, cache)
-    options = env_options(
-        args.agent, extended_state=agent["extended_state"], kicks=agent["kicks"]
+    options = method_env_options(
+        args.agent,
+        agents,
+        kicks=agent["kicks"],
+        max_size=experiment["train_max_size"],
     )
     start = time.perf_counter()
-    env = TSPEnv(
+    env = make_env(
         tuple(range(experiment["train_min_size"], experiment["train_max_size"] + 1)),
         experiment["budget"],
         **options,
@@ -189,6 +199,7 @@ def main() -> None:
         hyperparameters["validation_every_steps"],
         args.output_dir / name,
         episode_options=options,
+        masked=masked,
     )
     model.learn(total_timesteps=hyperparameters["training_steps"], callback=callback)
     if not callback.scores or callback.scores[-1][0] != model.num_timesteps:

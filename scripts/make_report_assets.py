@@ -11,6 +11,7 @@ import pandas as pd
 
 from tsp_rl.evaluation import (
     BASELINES,
+    POSITION_BASELINES,
     first_local_optimum_iteration,
     wasted_actions,
 )
@@ -18,10 +19,15 @@ from tsp_rl.evaluation import (
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-# Baselines every report compares agents with; VND is an optional extra.
+# Baselines every report compares agents with; VND and random moves are extras.
 REQUIRED_BASELINES = ("2opt", "random")
-# H1 and H2 are the declared hypotheses; the VND comparison is descriptive.
-COMPARISONS = (("2opt", "H1"), ("random", "H2"), ("vnd", "VND"))
+# H1 and H2 are the declared hypotheses; the other comparisons are descriptive.
+COMPARISONS = (
+    ("2opt", "H1"),
+    ("random", "H2"),
+    ("vnd", "VND"),
+    ("random_move", "random move"),
+)
 REQUIRED_COLUMNS = [
     "size",
     "instance",
@@ -95,6 +101,12 @@ def setting_agents(agents: dict[str, dict], kicks: bool) -> list[str]:
     return [name for name, agent in agents.items() if agent["kicks"] == kicks]
 
 
+def position_methods(agents: dict[str, dict]) -> set[str]:
+    """Return the methods that choose a single move per iteration."""
+    choosers = [name for name, agent in agents.items() if agent["positions"]]
+    return {*POSITION_BASELINES, *choosers}
+
+
 def check_coverage(final: pd.DataFrame, config: dict, agents: list[str]) -> list[str]:
     """Require each size, method and agent seed on every test instance.
 
@@ -103,7 +115,7 @@ def check_coverage(final: pd.DataFrame, config: dict, agents: list[str]) -> list
     if set(final["size"]) != set(config["test_sizes"]):
         raise ValueError("Test sizes differ from the configured sizes")
     methods = set(final["method"])
-    unknown = methods - set(BASELINES) - set(agents)
+    unknown = methods - set(BASELINES) - set(POSITION_BASELINES) - set(agents)
     if unknown:
         raise ValueError(f"Results include an unconfigured method: {sorted(unknown)}")
     present = [agent for agent in agents if agent in methods]
@@ -177,7 +189,9 @@ def summarize_resources(
     ].copy()
     seconds = training.groupby("agent")["training_seconds"].mean()
     resources["mean_training_seconds"] = np.where(
-        resources["method"].isin(BASELINES), 0.0, resources["method"].map(seconds)
+        resources["method"].isin([*BASELINES, *POSITION_BASELINES]),
+        0.0,
+        resources["method"].map(seconds),
     )
     return resources
 
@@ -251,10 +265,16 @@ def baseline_optima(data: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def wasted_action_summary(data: pd.DataFrame) -> pd.DataFrame:
-    """Summarize wasted steps and proved local optima for each method and size."""
+def wasted_action_summary(data: pd.DataFrame, skipped: set[str]) -> pd.DataFrame:
+    """Summarize wasted steps and proved local optima for each method and size.
+
+    ``skipped`` methods choose single moves: a failed move proves no local
+    optimum, and their action mask already forbids rerunning it.
+    """
     rows = []
     for (size, _, method, _), group in data.groupby(EPISODE_KEY):
+        if method in skipped:
+            continue
         episode = group.sort_values("iteration")[STEP_COLUMNS].to_dict("records")
         wasted, avoidable = wasted_actions(episode, method)
         reached = first_local_optimum_iteration(episode, method) is not None
@@ -378,7 +398,7 @@ def build_assets(
     baseline_optima(data).to_csv(
         output_dir / "baseline_optimum_summary.csv", index=False
     )
-    wasted_action_summary(data).to_csv(
+    wasted_action_summary(data, position_methods(agents)).to_csv(
         output_dir / "wasted_action_summary.csv", index=False
     )
 

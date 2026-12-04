@@ -1,7 +1,9 @@
-"""Best-improvement neighborhoods for symmetric Euclidean TSP.
+"""Best-improvement neighborhoods and single moves for symmetric Euclidean TSP.
 
 Moves are addressed by tour positions. Edge ``k`` joins ``tour[k]`` and
-``tour[(k + 1) % size]``.
+``tour[(k + 1) % size]``. Each operator lists its moves for a tour size and
+computes the gains of given moves, so a whole neighborhood and a single move
+share one gain formula.
 """
 
 from collections.abc import Callable
@@ -18,7 +20,10 @@ TIE_TOLERANCE = 1e-12
 # A kick exchanges two segments of at least two cities between two kept ones.
 KICK_MIN_SIZE = 6
 
+Positions = tuple[np.ndarray, np.ndarray]
 Neighborhood = tuple[np.ndarray, np.ndarray, np.ndarray]
+PositionFunction = Callable[[int], Positions]
+GainFunction = Callable[[np.ndarray, np.ndarray, np.ndarray, np.ndarray], np.ndarray]
 
 
 @dataclass(frozen=True)
@@ -32,33 +37,44 @@ class Move:
     evaluated: int
 
 
-def _two_opt(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
-    """Reverse positions ``first + 1`` to ``second``, replacing those two edges."""
-    size = len(tour)
+def _two_opt_positions(size: int) -> Positions:
+    """Pair edges ``first < second`` that share no city."""
     first, second = np.triu_indices(size, k=2)
     # Edges 0 and size - 1 meet at tour[0]: that move only reverses the tour.
     valid = ~((first == 0) & (second == size - 1))
-    first, second = first[valid], second[valid]
+    return first[valid], second[valid]
+
+
+def _two_opt_gains(
+    tour: np.ndarray, distances: np.ndarray, first: np.ndarray, second: np.ndarray
+) -> np.ndarray:
+    """Reverse positions ``first + 1`` to ``second``, replacing those two edges."""
+    size = len(tour)
     a, b = tour[first], tour[(first + 1) % size]
     c, d = tour[second], tour[(second + 1) % size]
-    gains = distances[a, b] + distances[c, d] - distances[a, c] - distances[b, d]
-    return first, second, gains
+    return distances[a, b] + distances[c, d] - distances[a, c] - distances[b, d]
 
 
-def _relocate(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
-    """Move the city at position ``first`` to just after position ``second``."""
-    size = len(tour)
+def _relocate_positions(size: int) -> Positions:
+    """Pair every city position with every anchor that changes the tour."""
     first = np.repeat(np.arange(size), size)
     second = np.tile(np.arange(size), size)
     # Inserting a city after itself or after its predecessor changes nothing.
     valid = (second != first) & (second != (first - 1) % size)
-    first, second = first[valid], second[valid]
+    return first[valid], second[valid]
+
+
+def _relocate_gains(
+    tour: np.ndarray, distances: np.ndarray, first: np.ndarray, second: np.ndarray
+) -> np.ndarray:
+    """Move the city at position ``first`` to just after position ``second``."""
+    size = len(tour)
     previous = tour[(first - 1) % size]
     city = tour[first]
     following = tour[(first + 1) % size]
     anchor = tour[second]
     after_anchor = tour[(second + 1) % size]
-    gains = (
+    return (
         distances[previous, city]
         + distances[city, following]
         + distances[anchor, after_anchor]
@@ -66,7 +82,6 @@ def _relocate(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
         - distances[anchor, city]
         - distances[city, after_anchor]
     )
-    return first, second, gains
 
 
 def _city_after_swap(
@@ -80,10 +95,17 @@ def _city_after_swap(
     )
 
 
-def _swap(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
+def _swap_positions(size: int) -> Positions:
+    """Pair every two positions ``first < second``."""
+    first, second = np.triu_indices(size, k=1)
+    return first, second
+
+
+def _swap_gains(
+    tour: np.ndarray, distances: np.ndarray, first: np.ndarray, second: np.ndarray
+) -> np.ndarray:
     """Exchange the cities at positions ``first`` and ``second``."""
     size = len(tour)
-    first, second = np.triu_indices(size, k=1)
     # A swap changes the edges entering and leaving both swapped positions.
     edge_starts = np.stack(
         ((first - 1) % size, first, (second - 1) % size, second), axis=1
@@ -98,29 +120,50 @@ def _swap(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
     old_start, old_end = tour[edge_starts], tour[edge_ends]
     new_start = _city_after_swap(edge_starts, tour, first, second)
     new_end = _city_after_swap(edge_ends, tour, first, second)
-    gains = np.sum(
+    return np.sum(
         (distances[old_start, old_end] - distances[new_start, new_end]) * unique,
         axis=1,
     )
-    return first, second, gains
 
 
-_NEIGHBORHOODS: dict[str, Callable[[np.ndarray, np.ndarray], Neighborhood]] = {
-    "2opt": _two_opt,
-    "relocate": _relocate,
-    "swap": _swap,
+_OPERATORS: dict[str, tuple[PositionFunction, GainFunction]] = {
+    "2opt": (_two_opt_positions, _two_opt_gains),
+    "relocate": (_relocate_positions, _relocate_gains),
+    "swap": (_swap_positions, _swap_gains),
 }
 # Environment action i applies OPERATORS[i].
-OPERATORS = tuple(_NEIGHBORHOODS)
+OPERATORS = tuple(_OPERATORS)
+
+
+def _functions(operator: str) -> tuple[PositionFunction, GainFunction]:
+    """Return an operator's move list and gain formula."""
+    if operator not in _OPERATORS:
+        raise ValueError(f"Unknown operator: {operator}")
+    return _OPERATORS[operator]
+
+
+def move_positions(operator: str, size: int) -> Positions:
+    """Return the positions of every move that changes a tour, in index order."""
+    positions, _ = _functions(operator)
+    return positions(size)
 
 
 def neighborhood(
     operator: str, tour: np.ndarray, distances: np.ndarray
 ) -> Neighborhood:
     """Return the positions and gain of every candidate move, in index order."""
-    if operator not in _NEIGHBORHOODS:
-        raise ValueError(f"Unknown operator: {operator}")
-    return _NEIGHBORHOODS[operator](tour, distances)
+    positions, gains = _functions(operator)
+    first, second = positions(len(tour))
+    return first, second, gains(tour, distances, first, second)
+
+
+def evaluate_move(
+    operator: str, tour: np.ndarray, distances: np.ndarray, first: int, second: int
+) -> Move:
+    """Evaluate one move, given by positions that ``move_positions`` lists."""
+    _, gains = _functions(operator)
+    gain = gains(tour, distances, np.array([first]), np.array([second]))
+    return Move(operator, first, second, float(gain[0]), 1)
 
 
 def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:

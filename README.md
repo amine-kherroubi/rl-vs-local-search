@@ -5,7 +5,9 @@ use one Gymnasium environment. An iteration selects one operator, evaluates its
 whole neighborhood, and applies only a move that improves tour length by more
 than `1e-9`. A failed move is a no-op that still spends the iteration. Episodes
 last exactly 200 iterations. The final step is terminal because remaining time
-is part of the observation.
+is part of the observation. In the advanced extension, the agent also chooses
+the positions, and an iteration evaluates that single move (see
+[below](#advanced-extension-the-agent-also-chooses-the-position)).
 
 No results are committed: run every command below from scratch, then write
 the results, analysis and conclusion of the [report](report/report.md) from the
@@ -27,7 +29,8 @@ ruff format --check .
 ```
 
 Dependencies are pinned in `requirements.txt`. On Linux x86-64, this installs
-the CPU-only PyTorch wheel; no GPU is needed.
+the CPU-only PyTorch wheel; no GPU is needed. `sb3-contrib` provides
+`MaskablePPO` for the position-choice agent only.
 
 ## Reproduce the experiment
 
@@ -64,7 +67,7 @@ Each agent is trained and evaluated with the five configured training seeds,
 kicks:
 
 ```bash
-for agent in dqn ppo dqn_extended ppo_extended; do
+for agent in dqn ppo dqn_extended ppo_extended ppo_positions; do
   for seed in 101 202 303 404 505; do
     python -m scripts.train --agent "$agent" --seed "$seed"
     python -m scripts.evaluate --split test --methods "$agent" \
@@ -88,6 +91,10 @@ done
 python -m scripts.make_report_assets results/kicks/test_*.csv \
   --output-dir results/report_assets/kicks
 ```
+
+By default `evaluate.py` runs every baseline of its setting: 2-opt, random
+selection and VND, plus, without `--kicks`, the single-move control
+`random_move` of the position-choice extension (see below).
 
 The selected checkpoints, per-seed summaries, final test CSVs, and generated
 report assets are saved in `results/`.
@@ -119,10 +126,13 @@ so such a step is a certain no-op: a "wasted action" in Kallestad's thesis.
 The table also gives the share taken while another of the method's operators
 was still untried on that tour, and the number of episodes, each agent seed
 counted separately, that proved a local optimum for all of the method's
-operators. `paired_comparisons.csv` holds, for each agent and size, H1 (agent
-minus 2-opt), H2 (agent minus random) and, when VND ran, a descriptive
-comparison with VND. Each bootstrap interval is seeded from its own table cell,
-so adding an agent or VND to a report changes no other interval.
+operators. Single-move methods (`random_move`, `ppo_positions`) are left out of
+this table and of the local-optimum table: one failed move proves no local
+optimum, and their action mask already forbids rerunning it.
+`paired_comparisons.csv` holds, for each agent and size, H1 (agent minus 2-opt),
+H2 (agent minus random) and, when they ran, descriptive comparisons with VND
+and with `random_move`. Each bootstrap interval is seeded from its own table
+cell, so adding an agent or a baseline to a report changes no other interval.
 `agent_training_summary.csv` and `agent_seed_summary.csv` give each agent's
 training times, selected checkpoints and per-seed gaps.
 Training prepares validation references before its timer, then saves the best
@@ -198,3 +208,45 @@ decisions.
 - Reward: the reduction of the best length found (as in da Costa et al.). It
   equals the reduction of the current length, the approved reward, whenever
   there are no kicks.
+
+## Advanced extension: the agent also chooses the position
+
+The specification's advanced extension, implemented as planned in milestone M5
+of [PLAN.md](PLAN.md). **Pending team confirmation:** M5 marked its state as
+needing approval; the choices below follow M5 and da Costa et al., and the
+team should confirm or change them before the training batch.
+
+- Agent `ppo_positions`: sb3-contrib `MaskablePPO` (PLAN.md section 5), with
+  its defaults, which are PPO's, except `γ = 1`, and the same budget, seeds,
+  validation and checkpoint rule as the other agents.
+- Action: one move, `(operator, first position, second position)`, flattened
+  over tours padded to 50 cities (7,500 actions), with each operator's
+  positions as in its neighborhood. Da Costa et al. likewise point at the two
+  tour positions of a 2-opt move.
+- Iteration: the environment evaluates that one move and applies it only if it
+  shortens the tour by more than `1e-9`, as for the operator agents. An
+  iteration therefore evaluates 1 candidate where a baseline evaluates a whole
+  neighborhood (1,175 2-opt moves at 50 cities). `cumulative_evaluated_moves`
+  records this next to every result.
+- Action mask: moves that do not exist on the instance are masked, and so is a
+  move that already failed on the current tour, until the tour changes:
+  rerunning it is a certain no-op (Kallestad's wasted action). The mask
+  remembers the agent's own attempts and scans no neighborhood. If every move
+  has failed, the tour is a local optimum of all three operators, and every
+  move is allowed again.
+- State, beyond the specification, because the specified state has no
+  positions: the specified features, then, for each tour position in tour
+  order and zero-padded to 50 cities, the city's coordinates, the length of the
+  edge leaving it, and a flag that the position holds a city. Da Costa et al.
+  also read coordinates in tour order with edge distances, but encode them
+  with a graph network, LSTMs and a pointer decoder; here the policy is the
+  default multilayer perceptron.
+- Training sizes: 20 to 50 cities like the other agents, so one policy serves
+  every test size (PLAN.md M5 suggested a 20-city start; that is a pilot
+  option, not the protocol).
+- Control: `random_move` draws an operator uniformly among those with an
+  allowed move, then one of its allowed moves uniformly. It is the
+  single-move counterpart of random operator selection.
+- No kicks: the position-choice environment has neither kicks nor the
+  extended state. Its results are reported apart from H1 and H2, against the
+  same baselines and with the paired intervals.

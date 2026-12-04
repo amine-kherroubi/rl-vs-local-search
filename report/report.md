@@ -27,8 +27,9 @@ size only if the entire interval is below zero. The protocol is specified in
 [PLAN.md](../PLAN.md).
 
 H1 and H2 concern only the specified DQN agent and state, without kicks. PPO,
-the extended state and the kick setting (sections 2 and 4) are extensions,
-compared with the same paired intervals but reported apart from H1 and H2.
+the extended state, the kick setting and the position-choice agent (sections 2
+and 4) are extensions, compared with the same paired intervals but reported
+apart from H1 and H2.
 
 ## 2. Modeling: state, action, and reward
 
@@ -72,8 +73,21 @@ of at least two cities each in the best tour found, a change no single 2-opt,
 relocate or swap move can undo. The best tour found is scored, and the reward
 on the best length follows
 [da Costa et al.](<../papers/Learning 2-opt Heuristics for the Traveling Salesman Problem via Deep Reinforcement Learning.pdf>),
-who reward improvements of the best solution. They also learn which 2-opt
-positions to use; position choice is a later extension here.
+who reward improvements of the best solution.
+
+The **position-choice agent** is the specification's advanced extension. Its
+action is one move: an operator and the two tour positions it acts on, as da
+Costa et al.'s policy points at the two positions of a 2-opt move. The
+environment evaluates only that move and applies it only if it improves, so an
+iteration evaluates 1 candidate where the operator agents and baselines
+evaluate a whole neighborhood. The specified state has no positions, so the
+agent's state appends, for each tour position in tour order, the city's
+coordinates, the length of the edge leaving it and a padding flag; da Costa et
+al. likewise read coordinates in tour order with edge distances. An action
+mask hides moves that do not exist on the instance and moves that already
+failed on the current tour, which would be certain no-ops, Kallestad's wasted
+actions. Its control, random move selection, draws an operator uniformly and
+then one of its allowed moves.
 
 ## 3. Organization: week plan and roles
 
@@ -100,24 +114,29 @@ fixed solution limit, no wall-clock cutoff, and distances rounded after
 multiplying by one million. The gap uses the reference tour's floating-point
 length.
 
-Five agents are trained, each with five seeds and 100,000 steps per seed:
+Six agents are trained, each with five seeds and 100,000 steps per seed:
 
-| Agent | Algorithm | State | Kicks |
-| :--- | :--- | :--- | :--- |
-| `dqn` (H1, H2) | DQN | specified | no |
-| `ppo` | PPO | specified | no |
-| `dqn_extended` | DQN | extended | no |
-| `ppo_extended` | PPO | extended | no |
-| `dqn_kicks` | DQN | extended | yes |
+| Agent | Algorithm | Action | State | Kicks |
+| :--- | :--- | :--- | :--- | :--- |
+| `dqn` (H1, H2) | DQN | operator | specified | no |
+| `ppo` | PPO | operator | specified | no |
+| `dqn_extended` | DQN | operator | extended | no |
+| `ppo_extended` | PPO | operator | extended | no |
+| `dqn_kicks` | DQN | operator | extended | yes |
+| `ppo_positions` | MaskablePPO | operator and positions | specified and tour | no |
 
-DQN and PPO use Stable-Baselines3 defaults with `γ = 1`. Each run keeps the
-checkpoint with the lowest mean validation gap, measured in its own setting.
-Training time excludes these checkpoint validations, which are timed
-separately. The kick setting has its own baseline runs, with kicks seeded per
-instance.
-Every bootstrap interval is seeded from its own table cell, so adding an agent
-or VND to a report changes no other interval. Seeds, budget, reference limit,
-agents and hyperparameters are in
+DQN and PPO use Stable-Baselines3 defaults with `γ = 1`; the position-choice
+agent uses sb3-contrib's `MaskablePPO`, whose defaults are PPO's, also with
+`γ = 1`. Its 7,500 actions cover tours padded to 50 cities, and its policy is
+the default multilayer perceptron rather than da Costa et al.'s graph and
+pointer network. Each run keeps the checkpoint with the lowest mean
+validation gap, measured in its own setting. Training time excludes these
+checkpoint validations, which are timed separately. The kick setting has its
+own baseline runs, with kicks seeded per instance. Random move selection runs
+with the baselines of the setting without kicks. Every bootstrap interval is
+seeded from its own table cell, so adding an agent or a baseline to a report
+changes no other interval. Seeds, budget, reference limit, agents and
+hyperparameters are in
 [`configs/experiment.toml`](../configs/experiment.toml). Training and inference
 run on a CPU. No hyperparameter is selected using test instances.
 
@@ -128,8 +147,8 @@ Pending the runs. Planned content, for each setting:
 - mean final gap with its 95% interval per method and size
   (`method_summary.csv`);
 - the paired H1 and H2 decisions for `dqn`, then the same comparisons and the
-  descriptive comparison with VND for the other agents
-  (`paired_comparisons.csv`);
+  descriptive comparisons with VND and random move selection for the other
+  agents (`paired_comparisons.csv`);
 - per-seed gaps and training times (`agent_seed_summary.csv`,
   `agent_training_summary.csv`);
 - inference time and candidate moves (`resource_summary.csv`);

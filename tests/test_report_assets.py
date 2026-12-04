@@ -21,8 +21,18 @@ CONFIG = {
     "bootstrap_samples": 100,
 }
 AGENTS = {
-    "dqn": {"algorithm": "dqn", "extended_state": False, "kicks": False},
-    "dqn_kicks": {"algorithm": "dqn", "extended_state": True, "kicks": True},
+    "dqn": {
+        "algorithm": "dqn",
+        "extended_state": False,
+        "kicks": False,
+        "positions": False,
+    },
+    "dqn_kicks": {
+        "algorithm": "dqn",
+        "extended_state": True,
+        "kicks": True,
+        "positions": False,
+    },
 }
 # Final gap of each (instance, method, training seed) episode; -1 marks a baseline.
 GAPS = {
@@ -168,6 +178,36 @@ def test_report_covers_one_kick_setting_at_a_time(tmp_path):
     pd.DataFrame(result_rows(GAPS, kicks=True)).to_csv(relabelled, index=False)
     with pytest.raises(ValueError, match="unconfigured method"):
         build_assets([relabelled], tmp_path / "assets", CONFIG, AGENTS, training_dir)
+
+
+def test_single_move_methods_stay_out_of_local_optimum_tables(tmp_path):
+    """A failed single move proves no local optimum, so those tables skip it."""
+    agents = {
+        **AGENTS,
+        "ppo_positions": {
+            "algorithm": "maskable_ppo",
+            "extended_state": False,
+            "kicks": False,
+            "positions": True,
+        },
+    }
+    gaps = {**GAPS, (0, "random_move", -1): 15.0, (1, "random_move", -1): 25.0}
+    input_path = tmp_path / "test.csv"
+    pd.DataFrame(result_rows(gaps)).to_csv(input_path, index=False)
+    training_dir = tmp_path / "models"
+    write_training_summaries(training_dir)
+    output = tmp_path / "assets"
+    build_assets([input_path], output, CONFIG, agents, training_dir)
+    wasted = pd.read_csv(output / "wasted_action_summary.csv")
+    assert set(wasted["method"]) == {"2opt", "dqn", "random"}
+    optima = pd.read_csv(output / "baseline_optimum_summary.csv")
+    assert set(optima["method"]) == {"2opt", "random"}
+    comparisons = pd.read_csv(output / "paired_comparisons.csv")
+    by_label = comparisons.set_index("comparison")["mean_difference"]
+    # The dqn gaps average 7 and 17 over seeds, against 15 and 25.
+    assert by_label["random move"] == pytest.approx(-8.0)
+    resources = pd.read_csv(output / "resource_summary.csv").set_index("method")
+    assert resources.loc["random_move", "mean_training_seconds"] == 0.0
 
 
 def test_optional_method_needs_every_instance(tmp_path):

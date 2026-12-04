@@ -12,7 +12,9 @@ from tsp_rl.operators import (
     _best_index,
     apply_move,
     best_move,
+    evaluate_move,
     kick,
+    move_positions,
     neighborhood,
 )
 
@@ -67,6 +69,27 @@ def test_every_gain_matches_brute_force(operator: str, size: int):
         assert moves == all_moves(operator, size)
         expected = exact_gains(operator, tour, distances)
         np.testing.assert_allclose(gains, expected, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("operator", OPERATORS)
+@pytest.mark.parametrize("size", [4, 5, 8, 13])
+def test_single_move_matches_brute_force(operator: str, size: int):
+    """Evaluating one listed move costs one evaluation and gives its exact gain."""
+    first, second = move_positions(operator, size)
+    moves = list(zip(first.tolist(), second.tolist(), strict=True))
+    assert moves == all_moves(operator, size)
+    for seed in range(3):
+        tour, distances = random_case(size, seed)
+        expected = exact_gains(operator, tour, distances)
+        for (move_first, move_second), gain in zip(moves, expected, strict=True):
+            move = evaluate_move(operator, tour, distances, move_first, move_second)
+            assert (move.operator, move.first, move.second, move.evaluated) == (
+                operator,
+                move_first,
+                move_second,
+                1,
+            )
+            assert move.gain == pytest.approx(gain, abs=1e-12)
 
 
 @pytest.mark.parametrize("operator", OPERATORS)
