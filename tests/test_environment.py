@@ -9,6 +9,14 @@ from tsp_rl.instances import tour_length
 from tsp_rl.operators import OPERATORS, TOLERANCE, Move, apply_move, best_move
 
 
+def test_reset_rejects_non_finite_coordinates():
+    """A NaN city fails at reset, not later inside a neighborhood search."""
+    coordinates = np.random.default_rng(0).random((5, 2))
+    coordinates[2, 1] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        TSPEnv(sizes=(5,)).reset(options={"coordinates": coordinates})
+
+
 def test_episode_budget_reward_and_termination():
     """An episode uses every step and rewards telescope to total gain."""
     env = TSPEnv(sizes=(8,), budget=200)
