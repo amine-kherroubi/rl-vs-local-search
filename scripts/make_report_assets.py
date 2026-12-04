@@ -95,11 +95,19 @@ def build_assets(
     pd.DataFrame(summaries).to_csv(output_dir / "method_summary.csv", index=False)
 
     training_times = {}
+    training_summaries = []
     for seed in config["training_seeds"]:
-        path = training_dir / f"dqn_seed_{seed}_validation.csv"
+        path = training_dir / f"dqn_seed_{seed}_summary.csv"
         if not path.exists():
             raise ValueError(f"Missing training-time record: {path}")
-        training_times[seed] = float(pd.read_csv(path)["training_seconds"].iloc[-1])
+        summary = pd.read_csv(path)
+        if len(summary) != 1 or int(summary["seed"].iloc[0]) != seed:
+            raise ValueError(f"Invalid training summary: {path}")
+        training_times[seed] = float(summary["training_seconds"].iloc[0])
+        training_summaries.append(summary)
+    pd.concat(training_summaries, ignore_index=True).to_csv(
+        output_dir / "dqn_training_summary.csv", index=False
+    )
     resources = pd.DataFrame(summaries)[
         ["size", "method", "median_episode_seconds", "mean_evaluated_moves"]
     ].copy()

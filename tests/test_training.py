@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from stable_baselines3 import DQN
 
-from scripts.train import ValidationCallback, validation_cases
+from scripts.train import ValidationCallback, validation_cases, write_training_summary
 from tsp_rl.environment import TSPEnv
 
 
@@ -44,6 +44,9 @@ def test_validation_references_are_prepared_once(tmp_path):
     assert np.isfinite(callback.validate())
     assert cache.calls == 2
     assert (tmp_path / "model.zip").exists()
+    summary = tmp_path / "summary.csv"
+    write_training_summary(summary, seed=5, callback=callback, elapsed=1.25)
+    assert "5,0," in summary.read_text()
 
 
 def test_dqn_config_uses_library_defaults_except_discount():
