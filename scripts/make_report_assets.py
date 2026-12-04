@@ -8,6 +8,8 @@ import matplotlib
 import numpy as np
 import pandas as pd
 
+from scripts.evaluate import first_local_optimum_iteration
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
@@ -151,6 +153,33 @@ def build_assets(
             )
     pd.DataFrame(comparisons).to_csv(output_dir / "paired_comparisons.csv", index=False)
 
+    optimum_rows = []
+    baseline_data = data.loc[data["method"].isin(("2opt", "random", "vnd"))]
+    for (size, instance, method), group in baseline_data.groupby(
+        ["size", "instance", "method"]
+    ):
+        episode = group.sort_values("iteration")[
+            ["iteration", "operator", "applied"]
+        ].to_dict("records")
+        optimum_rows.append(
+            {
+                "size": size,
+                "instance": instance,
+                "method": method,
+                "first_local_optimum_iteration": first_local_optimum_iteration(
+                    episode, method
+                ),
+            }
+        )
+    optima = pd.DataFrame(optimum_rows)
+    optimum_summary = optima.groupby(["size", "method"], as_index=False).agg(
+        instances=("instance", "count"),
+        reached=("first_local_optimum_iteration", "count"),
+        median_step=("first_local_optimum_iteration", "median"),
+        latest_step=("first_local_optimum_iteration", "max"),
+    )
+    optimum_summary.to_csv(output_dir / "baseline_optimum_summary.csv", index=False)
+
     curves = data.groupby(["size", "method", "iteration"], as_index=False)[
         "gap_percent"
     ].mean()
@@ -162,6 +191,9 @@ def build_assets(
         axis.legend()
     figure.tight_layout()
     figure.savefig(output_dir / "gap_by_iteration.png", dpi=150)
+    for axis in np.atleast_1d(axes):
+        axis.set_xlim(0, min(50, config["budget"]))
+    figure.savefig(output_dir / "gap_by_iteration_early.png", dpi=150)
     plt.close(figure)
 
     figure, axes = plt.subplots(1, len(config["test_sizes"]), figsize=(15, 4))
