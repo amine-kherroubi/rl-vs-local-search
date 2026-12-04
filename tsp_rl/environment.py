@@ -280,9 +280,7 @@ class PositionTSPEnv(TSPEnv):
             raise ValueError(f"Invalid move for this instance: {action}")
         index, position = divmod(int(action), self.max_size**2)
         first, second = divmod(position, self.max_size)
-        move = evaluate_move(
-            OPERATORS[index], self.tour, self.distances, first, second
-        )
+        move = evaluate_move(OPERATORS[index], self.tour, self.distances, first, second)
         return index, move
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:

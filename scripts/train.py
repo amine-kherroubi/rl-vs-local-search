@@ -205,9 +205,7 @@ def main() -> None:
     if not callback.scores or callback.scores[-1][0] != model.num_timesteps:
         callback.validate()
     elapsed = time.perf_counter() - start
-    write_validation_scores(
-        args.output_dir / f"{name}_validation.csv", callback.scores
-    )
+    write_validation_scores(args.output_dir / f"{name}_validation.csv", callback.scores)
     write_training_summary(
         args.output_dir / f"{name}_summary.csv", args.seed, callback, elapsed
     )

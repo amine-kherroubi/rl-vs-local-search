@@ -166,9 +166,7 @@ def test_kicks_restart_from_the_best_tour_and_reward_new_bests_only():
         assert info["kicked"] == (not info["applied"])
         assert reward == best_before - info["best_length"] >= 0
         assert info["best_length"] <= info["length"]
-        assert info["length"] == pytest.approx(
-            tour_length(info["tour"], env.distances)
-        )
+        assert info["length"] == pytest.approx(tour_length(info["tour"], env.distances))
         assert sorted(info["tour"]) == list(range(20))
     assert kicks > 0
     assert sum(rewards) == pytest.approx(initial["length"] - info["best_length"])
