@@ -28,7 +28,11 @@ TRAINING_KEYS = ("training_steps", "validation_every_steps")
 
 
 class ValidationCallback(BaseCallback):
-    """Save a checkpoint whenever mean validation gap improves."""
+    """Save a checkpoint whenever mean validation gap improves.
+
+    The time spent validating is recorded, so that it can be reported apart
+    from the time spent learning.
+    """
 
     def __init__(
         self,
@@ -48,9 +52,11 @@ class ValidationCallback(BaseCallback):
         self.best_gap = float("inf")
         self.best_step = 0
         self.scores: list[tuple[int, float]] = []
+        self.validation_seconds = 0.0
 
     def validate(self) -> float:
         """Evaluate on fixed validation instances, never on test instances."""
+        start = time.perf_counter()
         policy = ModelPolicy(self.model)
         gaps = []
         for coordinates, reference_length, seed in self.cases:
@@ -69,6 +75,7 @@ class ValidationCallback(BaseCallback):
             self.best_gap = mean_gap
             self.best_step = self.num_timesteps
             self.model.save(self.model_path)
+        self.validation_seconds += time.perf_counter() - start
         return mean_gap
 
     def _on_step(self) -> bool:
@@ -114,13 +121,31 @@ def write_validation_scores(path: Path, scores: list[tuple[int, float]]) -> None
 def write_training_summary(
     path: Path, seed: int, callback: ValidationCallback, elapsed: float
 ) -> None:
-    """Save the selected checkpoint and timing as a small result CSV."""
+    """Save the selected checkpoint and timing as a small result CSV.
+
+    ``elapsed`` covers the whole timed run; training time excludes the
+    checkpoint validations inside it, which are reported in their own column.
+    """
     with path.open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(
-            ("seed", "selected_step", "best_validation_gap_percent", "training_seconds")
+            (
+                "seed",
+                "selected_step",
+                "best_validation_gap_percent",
+                "training_seconds",
+                "validation_seconds",
+            )
         )
-        writer.writerow((seed, callback.best_step, callback.best_gap, elapsed))
+        writer.writerow(
+            (
+                seed,
+                callback.best_step,
+                callback.best_gap,
+                elapsed - callback.validation_seconds,
+                callback.validation_seconds,
+            )
+        )
 
 
 def main() -> None:

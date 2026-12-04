@@ -127,7 +127,10 @@ so adding an agent or VND to a report changes no other interval.
 training times, selected checkpoints and per-seed gaps.
 Training prepares validation references before its timer, then saves the best
 validation checkpoint, a small per-seed summary for the report, and a local
-validation-score log. These commands may take substantial time on a laptop.
+validation-score log. In the summary, `training_seconds` is the time spent
+learning; the checkpoint validations run inside the same timer are reported
+apart as `validation_seconds`, so validation never inflates the training time.
+These commands may take substantial time on a laptop.
 
 ## Working decisions from PLAN.md
 

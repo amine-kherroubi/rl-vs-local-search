@@ -1,10 +1,12 @@
 """Check agent integration without starting a training run."""
 
+import csv
 import inspect
 import tomllib
 from pathlib import Path
 
 import numpy as np
+import pytest
 from stable_baselines3 import DQN, PPO
 
 from scripts.train import (
@@ -53,7 +55,14 @@ def test_validation_references_are_prepared_once(tmp_path):
     assert (tmp_path / "model.zip").exists()
     summary = tmp_path / "summary.csv"
     write_training_summary(summary, seed=5, callback=callback, elapsed=1.25)
-    assert "5,0," in summary.read_text()
+    with summary.open(newline="") as handle:
+        (row,) = csv.DictReader(handle)
+    assert (row["seed"], row["selected_step"]) == ("5", "0")
+    # Validation time is reported apart from, not inside, training time.
+    assert float(row["validation_seconds"]) == callback.validation_seconds > 0
+    assert float(row["training_seconds"]) == pytest.approx(
+        1.25 - callback.validation_seconds
+    )
 
 
 def test_replay_buffer_stores_the_budget_end_as_terminal():

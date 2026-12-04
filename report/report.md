@@ -112,7 +112,9 @@ Five agents are trained, each with five seeds and 100,000 steps per seed:
 
 DQN and PPO use Stable-Baselines3 defaults with `γ = 1`. Each run keeps the
 checkpoint with the lowest mean validation gap, measured in its own setting.
-The kick setting has its own baseline runs, with kicks seeded per instance.
+Training time excludes these checkpoint validations, which are timed
+separately. The kick setting has its own baseline runs, with kicks seeded per
+instance.
 Every bootstrap interval is seeded from its own table cell, so adding an agent
 or VND to a report changes no other interval. Seeds, budget, reference limit,
 agents and hyperparameters are in
