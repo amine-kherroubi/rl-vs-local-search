@@ -7,8 +7,9 @@ than `1e-9`. A failed move is a no-op that still spends the iteration. Episodes
 last exactly 200 iterations. The final step is terminal because remaining time
 is part of the observation.
 
-The [report draft](report/report.md) records the protocol and validation
-pilots. Its held-out comparison and team organization sections remain pending.
+The [report](report/report.md) records the protocol, validation pilots, and
+held-out DQN comparison. No team week plan or roles were supplied for this
+version.
 
 ## Setup
 
@@ -55,6 +56,17 @@ python -m scripts.make_report_assets \
   results/test_baselines.csv results/test_dqn_seed_*.csv
 ```
 
+The configured training seeds are `101`, `202`, `303`, `404`, and `505`.
+Repeat the training and DQN evaluation commands with each seed to regenerate
+all five checkpoints and test CSVs. The selected checkpoints, per-seed
+summaries, final test CSVs, and generated report assets are saved in `results/`.
+The local validation-score logs in `results/models/*_validation.csv` are
+ignored by git, as are the OR-Tools reference cache and detailed validation
+pilot CSVs. The full baseline reference-and-evaluation run took about
+14.5 minutes on this CPU; each later DQN test replay took roughly 13–19
+seconds. Gap and candidate-count tables regenerate deterministically from
+the saved test CSVs; wall-clock timings vary by laptop and system load.
+
 `evaluate.py` writes one row per instance and iteration with the coordinate
 hash, starting and current tour length, gap to OR-Tools, candidate moves
 evaluated, cumulative candidate moves, elapsed episode time, operator and
@@ -70,7 +82,7 @@ Training prepares validation references before its timer, then saves the best
 validation checkpoint, a small per-seed summary for the report, and a local
 validation-score log. These commands may take
 substantial time on a laptop. All five configured DQN seeds have completed;
-the held-out test evaluation has not.
+the held-out test evaluation and report assets have also been generated.
 
 ## Working decisions from PLAN.md
 
