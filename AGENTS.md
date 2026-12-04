@@ -16,11 +16,10 @@ Everything must run on a laptop without a GPU.
 - **Report**, in these parts:
   1. Problem, restated as a testable hypothesis
   2. Modeling: state, action, reward, and why
-  3. Organization: week plan and roles (ask the team, never invent them)
-  4. Technical choices: environment, algorithms, hyperparameters
-  5. Experiments and results: tables and curves centered on the main metric
-  6. Analysis: hypothesis confirmed or not, failure cases, limits
-  7. Conclusion: takeaways, and what we would do with more time
+  3. Technical choices: environment, algorithms, hyperparameters
+  4. Experiments and results: tables and curves centered on the main metric
+  5. Analysis: hypothesis confirmed or not, failure cases, limits
+  6. Conclusion: takeaways, and what we would do with more time
 
 ## Meta-rules
 

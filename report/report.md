@@ -1,6 +1,6 @@
 # RL operator selection versus local search on the TSP
 
-> **Status:** draft. Sections 5 to 7 are written only after every command in
+> **Status:** draft. Sections 4 to 6 are written only after every command in
 > the [README](../README.md) has been rerun from scratch, from the tables and
 > figures in `results/report_assets/` and `results/report_assets/kicks/`.
 
@@ -23,12 +23,12 @@ reference, not a proven optimum; negative gaps remain in the data. For each
 size, the DQN gap is averaged over five training seeds within each test
 instance. We then bootstrap the paired per-instance gap differences (DQN minus
 baseline) for a 95% confidence interval. A hypothesis is supported at that
-size only if the entire interval is below zero. The protocol is specified in
-[PLAN.md](../PLAN.md).
+size only if the entire interval is below zero. The protocol and the reason
+for each choice are recorded in the [README](../README.md#working-decisions).
 
 H1 and H2 concern only the specified DQN agent and state, without kicks. PPO,
 the extended state, the kick setting and the position-choice agent (sections 2
-and 4) are extensions, compared with the same paired intervals but reported
+and 3) are extensions, compared with the same paired intervals but reported
 apart from H1 and H2.
 
 ## 2. Modeling: state, action, and reward
@@ -89,22 +89,14 @@ failed on the current tour, which would be certain no-ops, Kallestad's wasted
 actions. Its control, random move selection, draws an operator uniformly and
 then one of its allowed moves.
 
-## 3. Organization: week plan and roles
-
-No team week plan or role allocation was provided for this version. Work is
-organized by the milestones in [PLAN.md](../PLAN.md): protocol approval,
-shared environment, baselines and reference evaluation, DQN, PPO, and the
-report. This section records that organization without assigning fictional
-roles.
-
-## 4. Technical choices
+## 3. Technical choices
 
 Instances are uniform random points in `[0, 1]²`. Training draws city counts
 uniformly from 20 through 50. Validation and test use separate fixed seeds;
 validation uses 30 instances and test 100 instances each at 20, 35, and 50
-cities. A nearest-neighbor tour
-starts from city 0, with index-order ties. All methods use the same environment,
-instances, starting tours, operator code, and step budget.
+cities. A nearest-neighbor tour starts from city 0, with index-order ties. All
+methods use the same environment, instances, starting tours, operator code, and
+step budget.
 
 The main baseline always chooses 2-opt. Uniform random selection chooses each
 operator with probability one third. Variable-neighborhood descent (VND), an
@@ -141,7 +133,7 @@ hyperparameters are in
 [`configs/experiment.toml`](../configs/experiment.toml). Training and inference
 run on a CPU. No hyperparameter is selected using test instances.
 
-## 5. Experiments and results
+## 4. Experiments and results
 
 Pending the runs. Planned content, for each setting:
 
@@ -157,10 +149,10 @@ Pending the runs. Planned content, for each setting:
   `wasted_action_summary.csv`);
 - the gap curves, gap distributions and operator choices.
 
-## 6. Analysis, failure cases, and limits
+## 5. Analysis, failure cases, and limits
 
 Pending the runs.
 
-## 7. Conclusion and next steps
+## 6. Conclusion and next steps
 
 Pending the runs.

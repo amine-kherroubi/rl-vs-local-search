@@ -1,7 +1,8 @@
 # RL operator selection vs. local search on TSP
 
-First working implementation of the experiment in [PLAN.md](PLAN.md). All methods
-use one Gymnasium environment. An iteration selects one operator, evaluates its
+Code for the experiment in [SPECIFICATION.md](SPECIFICATION.md), with every
+decision and its reason [below](#working-decisions). All methods use one
+Gymnasium environment. An iteration selects one operator, evaluates its
 whole neighborhood, and applies only a move that improves tour length by more
 than `1e-9`. A failed move is a no-op that still spends the iteration. Episodes
 last exactly 200 iterations. The final step is terminal because remaining time
@@ -9,10 +10,10 @@ is part of the observation. In the advanced extension, the agent also chooses
 the positions, and an iteration evaluates that single move (see
 [below](#advanced-extension-the-agent-also-chooses-the-position)).
 
-No results are committed: run every command below from scratch, then write
+No results are committed yet: run every command below from scratch, then write
 the results, analysis and conclusion of the [report](report/report.md) from the
-regenerated tables and figures. No team week plan or roles were supplied for
-this version.
+regenerated tables and figures. [PROMPT.md](PROMPT.md) gives a coding agent
+these steps.
 
 ## Setup
 
@@ -142,38 +143,75 @@ learning; the checkpoint validations run inside the same timer are reported
 apart as `validation_seconds`, so validation never inflates the training time.
 These commands may take substantial time on a laptop.
 
-## Working decisions from PLAN.md
+## Working decisions
 
+These settings were approved for the first working version, each with its
+reason.
+
+- Hypotheses: H1, DQN ends with a lower mean final gap than best-improvement
+  2-opt local search; H2, lower than random operator selection. H1 alone could
+  be won just by having three operators instead of one; H2 checks that the
+  learned choice matters.
+- One iteration: choose one operator, scan its whole neighborhood, and apply
+  its best move only if it improves; otherwise the tour stays unchanged and the
+  iteration still counts. Applying a worsening move could cycle, since the
+  reverse move then improves. Rejected alternative: every method scans all
+  three neighborhoods at every iteration. The agent would pay for evaluations
+  it never sees, since the specified state holds past gains, not current ones,
+  and the specification's 2-opt local search would become a greedy rule across
+  all three operators.
 - Main comparison: DQN versus best-improvement 2-opt, using the same instances,
   nearest-neighbor starts from city 0, and 200 iterations. Random operator
-  selection is the control; VND is an extra baseline.
-- Operators: 2-opt, relocate, and swap. Ties use first index order. Each action
-  scans one complete neighborhood and applies its best improving move.
+  selection is the control: it tests "no strategy". VND is an extra baseline:
+  it tests whether learning beats a classical hand-made schedule at the same
+  budget.
+- Operators: 2-opt, relocate, and swap. Ties use first index order and an
+  improvement must exceed `1e-9`, so reruns are deterministic and float noise
+  never counts as a move. Neighborhood sizes differ (at 50 cities, 1,175 2-opt
+  moves, 1,225 swaps and 2,400 relocations), so evaluated candidate moves are
+  reported next to every result.
 - State: current length / initial length; each operator's last gain and its
   gain over the last ten iterations, both / initial length; iterations left /
-  200. Reward is the unscaled reduction in tour length, with discount `γ = 1`.
-- Instances: uniform points in `[0, 1]²`. Training draws sizes uniformly from
-  20 through 50. Test sizes are 20, 35, and 50, with 100 fixed instances each.
+  200. The last gain shows at once that an operator just failed, which the
+  window sum hides. Reward is the unscaled reduction in tour length, with
+  discount `γ = 1`: the return then equals the total reduction that the metric
+  measures, and the horizon is finite and part of the state.
+- Instances: uniform points in `[0, 1]²`, with separate seeds per split so
+  nothing leaks between them. Training draws sizes uniformly from 20 through
+  50; the state is size-normalized, so one policy serves every size. Test sizes
+  are 20, 35, and 50, with 100 fixed instances each, for tighter intervals than
+  30 would give.
 - Reference: OR-Tools `PATH_CHEAPEST_ARC` followed by guided local search, using
   distances rounded after multiplying by one million and a fixed solution
-  limit. It is a reference, not a proven optimum.
+  limit, which, unlike a time limit, gives the same tour on every laptop. It is
+  a reference, not a proven optimum.
 - Evaluation: test instances and starting tours are shared across methods.
   Report the mean final gap and a paired bootstrap 95% interval for DQN minus
   each main baseline at each city count. The hypothesis is supported only when
   the whole interval is below zero; retain negative gaps and report every seed.
 - Timing: report training time per run separately from the median wall-clock
-  inference time per 200-step test episode, with DQN on one CPU thread. Report
-  evaluated candidate moves alongside gaps.
+  inference time per 200-step test episode, with agents on one CPU thread so
+  that timings stay comparable. Report evaluated candidate moves alongside gaps.
 - Checkpoints are selected by mean validation gap. Training seeds are separate;
   DQN starts from the pinned Stable-Baselines3 defaults except for `γ = 1`;
   no hyperparameter is tuned on test instances.
-- Outputs: commit the selected small models and final result CSVs after approved
-  runs. Keep training logs out of git. The eventual report is English Markdown
-  in `report/`; its week plan and roles need the team's input.
+- Outputs: commit the selected small models and final result CSVs, so that
+  teammates can regenerate the tables and figures without retraining. Keep
+  training logs out of git. The report is English Markdown in `report/`, since
+  the specification does not choose a language.
 
-These settings were approved for the first working version. No team week plan
-or roles were provided for this version. Training batches require a separate
-go-ahead.
+On 2026-12-04 the team approved running every command in this README and
+committing its outputs.
+
+Risks named before the runs, for the analysis:
+
+- The budget may not bind. If every method reaches a local optimum early, the
+  final gap only compares local optima, and the gap curves carry the speed
+  comparison. The validation pilot and `baseline_optimum_summary.csv` show it.
+- The agent may learn a VND-like rule. The operator-choice figure shows it;
+  that still answers the research question.
+- The position-choice agent may do worse than random, given a plain network on
+  raw coordinates. The result is reported as it is.
 
 ## Extensions decided after the first results
 
@@ -221,21 +259,21 @@ seconds. For every agent, therefore:
   target-network updates at the default interval instead of 10, and 98 PPO
   updates instead of 49.
 - 30 validation instances per size instead of 10, checked every 20,000 steps
-  instead of 10,000, so each run still compares 10 checkpoints.
+  instead of 10,000, so each run still compares 10 checkpoints. PPO runs
+  compare an 11th: their 98 rollouts of 2,048 steps end at step 200,704,
+  where the final model is validated too.
 - Unchanged: the 200-iteration budget, the 20 to 50 cities, the five seeds, the
   library-default hyperparameters with `γ = 1`, and 100 test instances per
   size. Doubling the test set would roughly double the committed result CSVs.
 
 ## Advanced extension: the agent also chooses the position
 
-The specification's advanced extension, implemented as planned in milestone M5
-of [PLAN.md](PLAN.md). **Pending team confirmation:** M5 marked its state as
-needing approval; the choices below follow M5 and da Costa et al., and the
-team should confirm or change them before the training batch.
+The specification's advanced extension. Its state goes beyond the
+specification, so the team confirmed the choices below on 2026-12-04.
 
-- Agent `ppo_positions`: sb3-contrib `MaskablePPO` (PLAN.md section 5), with
-  its defaults, which are PPO's, except `γ = 1`, and the same budget, seeds,
-  validation and checkpoint rule as the other agents.
+- Agent `ppo_positions`: sb3-contrib `MaskablePPO`, with its defaults, which
+  are PPO's, except `γ = 1`, and the same budget, seeds, validation and
+  checkpoint rule as the other agents.
 - Action: one move, `(operator, first position, second position)`, flattened
   over tours padded to 50 cities (7,500 actions), with each operator's
   positions as in its neighborhood. Da Costa et al. likewise point at the two
@@ -259,8 +297,7 @@ team should confirm or change them before the training batch.
   with a graph network, LSTMs and a pointer decoder; here the policy is the
   default multilayer perceptron.
 - Training sizes: 20 to 50 cities like the other agents, so one policy serves
-  every test size (PLAN.md M5 suggested a 20-city start; that is a pilot
-  option, not the protocol).
+  every test size.
 - Control: `random_move` draws an operator uniformly among those with an
   allowed move, then one of its allowed moves uniformly. It is the
   single-move counterpart of random operator selection.
