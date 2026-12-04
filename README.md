@@ -7,6 +7,9 @@ than `1e-9`. A failed move is a no-op that still spends the iteration. Episodes
 last exactly 200 iterations. The final step is terminal because remaining time
 is part of the observation.
 
+The [report draft](report/report.md) records the protocol and validation
+pilots. Its held-out comparison and team organization sections remain pending.
+
 ## Setup
 
 Use Python 3.11 or newer on a CPU laptop. From the repository root:
