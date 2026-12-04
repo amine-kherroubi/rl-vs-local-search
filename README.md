@@ -13,7 +13,8 @@ version.
 
 ## Setup
 
-Use Python 3.11 or newer on a CPU laptop. From the repository root:
+Use Python 3.11 or 3.12 on a CPU laptop: the pinned NumPy, PyTorch and
+OR-Tools releases have no wheels for newer versions. From the repository root:
 
 ```bash
 python -m venv .venv

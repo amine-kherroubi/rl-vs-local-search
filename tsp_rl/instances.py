@@ -10,6 +10,12 @@ def generate_instance(size: int, rng: np.random.Generator) -> np.ndarray:
     return rng.random((size, 2))
 
 
+def instance_coordinates(size: int, index: int, split_seed: int) -> np.ndarray:
+    """Generate instance ``index`` of a split, independently of evaluation order."""
+    rng = np.random.default_rng(np.random.SeedSequence((split_seed, size, index)))
+    return generate_instance(size, rng)
+
+
 def distance_matrix(coordinates: np.ndarray) -> np.ndarray:
     """Return pairwise Euclidean distances."""
     differences = coordinates[:, None, :] - coordinates[None, :, :]

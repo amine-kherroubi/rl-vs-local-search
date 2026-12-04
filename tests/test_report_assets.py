@@ -76,6 +76,10 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
         build_assets(
             [input_path], output, {**config, "training_seeds": [1, 2, 3]}, training_dir
         )
+    with pytest.raises(ValueError, match="unconfigured training seed"):
+        build_assets(
+            [input_path], output, {**config, "training_seeds": [1]}, training_dir
+        )
 
     mismatched = pd.DataFrame(rows)
     mismatched.loc[

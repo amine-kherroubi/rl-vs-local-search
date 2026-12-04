@@ -14,31 +14,43 @@ from tsp_rl.instances import (
 )
 from tsp_rl.operators import OPERATORS, TOLERANCE, apply_move, best_move
 
+# Iterations summed in the observation's recent gain of each operator.
+GAIN_WINDOW = 10
+
 
 class TSPEnv(gym.Env):
     """Choose one full neighborhood per step; finish after the fixed budget."""
 
     metadata = {"render_modes": []}
 
-    def __init__(self, sizes: tuple[int, ...] = (20, 35, 50), budget: int = 200):
+    def __init__(
+        self, sizes: tuple[int, ...] = (20, 35, 50), budget: int = 200
+    ) -> None:
         super().__init__()
         if not sizes or min(sizes) < 4 or budget < 1:
             raise ValueError("Sizes must be >= 4 and budget must be positive")
         self.sizes = sizes
         self.budget = budget
         self.action_space = spaces.Discrete(len(OPERATORS))
-        self.observation_space = spaces.Box(0.0, np.inf, shape=(8,), dtype=np.float32)
+        # Length, last and recent gain per operator, and iterations left.
+        self.observation_space = spaces.Box(
+            0.0, np.inf, shape=(2 * len(OPERATORS) + 2,), dtype=np.float32
+        )
         self.coordinates: np.ndarray | None = None
         self.distances: np.ndarray | None = None
         self.tour: np.ndarray | None = None
         self.initial_length = 0.0
         self.length = 0.0
         self.steps = 0
-        self.last_gains = np.zeros(3, dtype=np.float64)
-        self.recent_gains: deque[np.ndarray] = deque(maxlen=10)
+        self.last_gains = np.zeros(len(OPERATORS), dtype=np.float64)
+        self.recent_gains: deque[np.ndarray] = deque(maxlen=GAIN_WINDOW)
 
     def _observation(self) -> np.ndarray:
-        recent = np.sum(self.recent_gains, axis=0) if self.recent_gains else np.zeros(3)
+        recent = (
+            np.sum(self.recent_gains, axis=0)
+            if self.recent_gains
+            else np.zeros(len(OPERATORS))
+        )
         return np.asarray(
             [
                 self.length / self.initial_length,
@@ -49,7 +61,9 @@ class TSPEnv(gym.Env):
             dtype=np.float32,
         )
 
-    def reset(self, *, seed: int | None = None, options: dict | None = None):
+    def reset(
+        self, *, seed: int | None = None, options: dict | None = None
+    ) -> tuple[np.ndarray, dict]:
         """Reset to supplied coordinates or a fresh seeded random instance."""
         super().reset(seed=seed)
         if options is not None and "coordinates" in options:
@@ -71,7 +85,7 @@ class TSPEnv(gym.Env):
         self.recent_gains.clear()
         return self._observation(), {"length": self.length, "tour": self.tour.copy()}
 
-    def step(self, action: int):
+    def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
         """Evaluate one neighborhood and apply its best improving move."""
         if self.tour is None or self.distances is None:
             raise RuntimeError("Call reset before step")
@@ -88,7 +102,7 @@ class TSPEnv(gym.Env):
             self.length = tour_length(self.tour, self.distances)
         reward = previous_length - self.length
         self.last_gains[index] = reward
-        gains = np.zeros(3, dtype=np.float64)
+        gains = np.zeros(len(OPERATORS), dtype=np.float64)
         gains[index] = reward
         self.recent_gains.append(gains)
         self.steps += 1

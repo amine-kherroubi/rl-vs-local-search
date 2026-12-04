@@ -4,13 +4,15 @@ import numpy as np
 
 from tsp_rl.operators import OPERATORS
 
+TWO_OPT = OPERATORS.index("2opt")
+
 
 class TwoOptPolicy:
     """Always select the best-improvement 2-opt neighborhood."""
 
-    def choose(self) -> int:
+    def choose(self, observation: np.ndarray) -> int:
         """Return the 2-opt action."""
-        return 0
+        return TWO_OPT
 
     def update(self, improved: bool) -> None:
         """Accept an outcome without changing this fixed policy."""
@@ -19,10 +21,10 @@ class TwoOptPolicy:
 class RandomPolicy:
     """Choose each neighborhood with equal probability."""
 
-    def __init__(self, rng: np.random.Generator):
+    def __init__(self, rng: np.random.Generator) -> None:
         self.rng = rng
 
-    def choose(self) -> int:
+    def choose(self, observation: np.ndarray) -> int:
         """Draw one action from the supplied generator."""
         return int(self.rng.integers(len(OPERATORS)))
 
@@ -33,13 +35,16 @@ class RandomPolicy:
 class VNDPolicy:
     """Try 2-opt, relocate, then swap; restart after an improvement."""
 
-    def __init__(self):
-        self.operator = 0
+    def __init__(self) -> None:
+        self.operator = TWO_OPT
 
-    def choose(self) -> int:
+    def choose(self, observation: np.ndarray) -> int:
         """Return the current neighborhood."""
         return self.operator
 
     def update(self, improved: bool) -> None:
         """Advance after failure and restart after improvement."""
-        self.operator = 0 if improved else min(self.operator + 1, len(OPERATORS) - 1)
+        if improved:
+            self.operator = TWO_OPT
+        else:
+            self.operator = min(self.operator + 1, len(OPERATORS) - 1)

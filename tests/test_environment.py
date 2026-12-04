@@ -4,8 +4,9 @@ import numpy as np
 import pytest
 
 import tsp_rl.environment as environment_module
-from tsp_rl.environment import TSPEnv
-from tsp_rl.operators import TOLERANCE, Move
+from tsp_rl.environment import GAIN_WINDOW, TSPEnv
+from tsp_rl.instances import tour_length
+from tsp_rl.operators import OPERATORS, TOLERANCE, Move, apply_move, best_move
 
 
 def test_episode_budget_reward_and_termination():
@@ -44,6 +45,48 @@ def test_no_op_and_seed_reproducibility():
     for left, right in zip(*episodes, strict=True):
         np.testing.assert_array_equal(left[0], right[0])
         np.testing.assert_array_equal(left[1], right[1])
+
+
+def test_step_applies_best_move_of_chosen_neighborhood():
+    """One iteration is the chosen neighborhood's best move, or a no-op."""
+    env = TSPEnv(sizes=(12,), budget=60)
+    env.reset(seed=5)
+    actions = np.random.default_rng(0).integers(len(OPERATORS), size=60)
+    outcomes = set()
+    for action in actions:
+        before = env.tour.copy()
+        move = best_move(OPERATORS[action], before, env.distances)
+        _, reward, _, _, info = env.step(int(action))
+        improves = move.gain > TOLERANCE
+        outcomes.add(improves)
+        expected_tour = apply_move(before, move) if improves else before
+        np.testing.assert_array_equal(info["tour"], expected_tour)
+        assert reward == pytest.approx(move.gain if improves else 0.0, abs=1e-12)
+        assert info["applied"] == improves
+        assert info["evaluated_moves"] == move.evaluated
+        assert info["length"] == tour_length(info["tour"], env.distances)
+    assert outcomes == {True, False}
+
+
+def test_observation_tracks_last_and_recent_gains():
+    """The state matches each operator's gain history, rebuilt independently."""
+    env = TSPEnv(sizes=(15,), budget=40)
+    env.reset(seed=2)
+    actions = np.random.default_rng(1).integers(len(OPERATORS), size=40)
+    rewards = np.zeros((len(actions), len(OPERATORS)))
+    last = np.zeros(len(OPERATORS))
+    for step, action in enumerate(actions):
+        observation, reward, _, _, info = env.step(int(action))
+        rewards[step, action] = reward
+        last[action] = reward
+        recent = rewards[max(0, step + 1 - GAIN_WINDOW) : step + 1].sum(axis=0)
+        expected = [
+            info["length"] / env.initial_length,
+            *(last / env.initial_length),
+            *(recent / env.initial_length),
+            (env.budget - step - 1) / env.budget,
+        ]
+        np.testing.assert_allclose(observation, expected, rtol=1e-6, atol=1e-7)
 
 
 def test_applied_records_the_move_not_rounded_reward(monkeypatch):

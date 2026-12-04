@@ -11,8 +11,9 @@ import torch
 from stable_baselines3 import DQN
 from stable_baselines3.common.callbacks import BaseCallback
 
-from scripts.evaluate import evaluate_episode, instance_coordinates
 from tsp_rl.environment import TSPEnv
+from tsp_rl.evaluation import ModelPolicy, evaluate_episode
+from tsp_rl.instances import instance_coordinates
 from tsp_rl.reference import ReferenceCache
 
 
@@ -25,7 +26,7 @@ class ValidationCallback(BaseCallback):
         budget: int,
         interval: int,
         model_path: Path,
-    ):
+    ) -> None:
         super().__init__()
         self.cases = cases
         self.budget = budget
@@ -37,16 +38,10 @@ class ValidationCallback(BaseCallback):
 
     def validate(self) -> float:
         """Evaluate on fixed validation instances, never on test instances."""
+        policy = ModelPolicy(self.model)
         gaps = []
         for coordinates, reference_length in self.cases:
-            rows = evaluate_episode(
-                coordinates,
-                "dqn",
-                reference_length,
-                self.budget,
-                np.random.default_rng(0),
-                self.model,
-            )
+            rows = evaluate_episode(coordinates, policy, reference_length, self.budget)
             gaps.append(rows[-1]["gap_percent"])
         mean_gap = float(np.mean(gaps))
         self.scores.append((self.num_timesteps, mean_gap))
@@ -73,6 +68,14 @@ def validation_cases(
             reference_length, _ = cache.get(coordinates)
             cases.append((coordinates, reference_length))
     return cases
+
+
+def write_validation_scores(path: Path, scores: list[tuple[int, float]]) -> None:
+    """Save the mean validation gap at every checked step as a local log."""
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("step", "mean_gap_percent"))
+        writer.writerows(scores)
 
 
 def write_training_summary(
@@ -136,13 +139,9 @@ def main() -> None:
     if not callback.scores or callback.scores[-1][0] != model.num_timesteps:
         callback.validate()
     elapsed = time.perf_counter() - start
-    with (args.output_dir / f"dqn_seed_{args.seed}_validation.csv").open(
-        "w", newline=""
-    ) as handle:
-        writer = csv.writer(handle)
-        writer.writerow(("step", "mean_gap_percent"))
-        for step, gap in callback.scores:
-            writer.writerow((step, gap))
+    write_validation_scores(
+        args.output_dir / f"dqn_seed_{args.seed}_validation.csv", callback.scores
+    )
     write_training_summary(
         args.output_dir / f"dqn_seed_{args.seed}_summary.csv",
         args.seed,

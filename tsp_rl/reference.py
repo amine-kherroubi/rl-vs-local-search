@@ -23,6 +23,7 @@ def solve_reference(
     if solution_limit < 1:
         raise ValueError("solution_limit must be positive")
     distances = distance_matrix(coordinates)
+    # The routing solver needs integer arc costs; micro-units keep rounding small.
     integer_distances = np.rint(distances * 1_000_000).astype(np.int64)
     size = len(coordinates)
     manager = pywrapcp.RoutingIndexManager(size, 1, 0)

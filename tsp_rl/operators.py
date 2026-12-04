@@ -1,13 +1,22 @@
-"""Best-improvement neighborhoods for symmetric Euclidean TSP."""
+"""Best-improvement neighborhoods for symmetric Euclidean TSP.
 
+Moves are addressed by tour positions. Edge ``k`` joins ``tour[k]`` and
+``tour[(k + 1) % size]``.
+"""
+
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
-
-OPERATORS = ("2opt", "relocate", "swap")
+# A move must shorten the tour by more than this to count as an improvement, so
+# floating-point noise never turns a no-op into a move.
 TOLERANCE = 1e-9
+# Gains this close to the best are ties, broken by index order, so rounding in
+# the vectorized gains cannot change which move wins.
 TIE_TOLERANCE = 1e-12
+
+Neighborhood = tuple[np.ndarray, np.ndarray, np.ndarray]
 
 
 @dataclass(frozen=True)
@@ -21,64 +30,100 @@ class Move:
     evaluated: int
 
 
+def _two_opt(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
+    """Reverse positions ``first + 1`` to ``second``, replacing those two edges."""
+    size = len(tour)
+    first, second = np.triu_indices(size, k=2)
+    # Edges 0 and size - 1 meet at tour[0]: that move only reverses the tour.
+    valid = ~((first == 0) & (second == size - 1))
+    first, second = first[valid], second[valid]
+    a, b = tour[first], tour[(first + 1) % size]
+    c, d = tour[second], tour[(second + 1) % size]
+    gains = distances[a, b] + distances[c, d] - distances[a, c] - distances[b, d]
+    return first, second, gains
+
+
+def _relocate(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
+    """Move the city at position ``first`` to just after position ``second``."""
+    size = len(tour)
+    first = np.repeat(np.arange(size), size)
+    second = np.tile(np.arange(size), size)
+    # Inserting a city after itself or after its predecessor changes nothing.
+    valid = (second != first) & (second != (first - 1) % size)
+    first, second = first[valid], second[valid]
+    previous = tour[(first - 1) % size]
+    city = tour[first]
+    following = tour[(first + 1) % size]
+    anchor = tour[second]
+    after_anchor = tour[(second + 1) % size]
+    gains = (
+        distances[previous, city]
+        + distances[city, following]
+        + distances[anchor, after_anchor]
+        - distances[previous, following]
+        - distances[anchor, city]
+        - distances[city, after_anchor]
+    )
+    return first, second, gains
+
+
+def _city_after_swap(
+    positions: np.ndarray, tour: np.ndarray, first: np.ndarray, second: np.ndarray
+) -> np.ndarray:
+    """Return the city at each position once each pair of cities is exchanged."""
+    return np.where(
+        positions == first[:, None],
+        tour[second, None],
+        np.where(positions == second[:, None], tour[first, None], tour[positions]),
+    )
+
+
+def _swap(tour: np.ndarray, distances: np.ndarray) -> Neighborhood:
+    """Exchange the cities at positions ``first`` and ``second``."""
+    size = len(tour)
+    first, second = np.triu_indices(size, k=1)
+    # A swap changes the edges entering and leaving both swapped positions.
+    edge_starts = np.stack(
+        ((first - 1) % size, first, (second - 1) % size, second), axis=1
+    )
+    edge_ends = (edge_starts + 1) % size
+    # Adjacent swaps share an edge; count each affected edge once.
+    unique = np.ones(edge_starts.shape, dtype=bool)
+    for column in range(1, 4):
+        unique[:, column] = ~np.any(
+            edge_starts[:, column, None] == edge_starts[:, :column], axis=1
+        )
+    old_start, old_end = tour[edge_starts], tour[edge_ends]
+    new_start = _city_after_swap(edge_starts, tour, first, second)
+    new_end = _city_after_swap(edge_ends, tour, first, second)
+    gains = np.sum(
+        (distances[old_start, old_end] - distances[new_start, new_end]) * unique,
+        axis=1,
+    )
+    return first, second, gains
+
+
+_NEIGHBORHOODS: dict[str, Callable[[np.ndarray, np.ndarray], Neighborhood]] = {
+    "2opt": _two_opt,
+    "relocate": _relocate,
+    "swap": _swap,
+}
+# Environment action i applies OPERATORS[i].
+OPERATORS = tuple(_NEIGHBORHOODS)
+
+
+def neighborhood(
+    operator: str, tour: np.ndarray, distances: np.ndarray
+) -> Neighborhood:
+    """Return the positions and gain of every candidate move, in index order."""
+    if operator not in _NEIGHBORHOODS:
+        raise ValueError(f"Unknown operator: {operator}")
+    return _NEIGHBORHOODS[operator](tour, distances)
+
+
 def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:
     """Find the first largest-gain move in a complete neighborhood."""
-    size = len(tour)
-    if operator == "2opt":
-        first, second = np.triu_indices(size, k=2)
-        valid = ~((first == 0) & (second == size - 1))
-        first, second = first[valid], second[valid]
-        a, b = tour[first], tour[(first + 1) % size]
-        c, d = tour[second], tour[(second + 1) % size]
-        gains = distances[a, b] + distances[c, d] - distances[a, c] - distances[b, d]
-    elif operator == "relocate":
-        first = np.repeat(np.arange(size), size)
-        second = np.tile(np.arange(size), size)
-        valid = (second != first) & (second != (first - 1) % size)
-        first, second = first[valid], second[valid]
-        previous = tour[(first - 1) % size]
-        city = tour[first]
-        following = tour[(first + 1) % size]
-        anchor = tour[second]
-        after_anchor = tour[(second + 1) % size]
-        gains = (
-            distances[previous, city]
-            + distances[city, following]
-            + distances[anchor, after_anchor]
-            - distances[previous, following]
-            - distances[anchor, city]
-            - distances[city, after_anchor]
-        )
-    elif operator == "swap":
-        first, second = np.triu_indices(size, k=1)
-        edge_starts = np.stack(
-            ((first - 1) % size, first, (second - 1) % size, second), axis=1
-        )
-        edge_ends = (edge_starts + 1) % size
-        # Adjacent swaps share an edge; count each affected edge once.
-        unique = np.ones(edge_starts.shape, dtype=bool)
-        for column in range(1, 4):
-            unique[:, column] = ~np.any(
-                edge_starts[:, column, None] == edge_starts[:, :column], axis=1
-            )
-        old_start, old_end = tour[edge_starts], tour[edge_ends]
-        new_start = np.where(
-            edge_starts == first[:, None],
-            tour[second, None],
-            np.where(edge_starts == second[:, None], tour[first, None], old_start),
-        )
-        new_end = np.where(
-            edge_ends == first[:, None],
-            tour[second, None],
-            np.where(edge_ends == second[:, None], tour[first, None], old_end),
-        )
-        gains = np.sum(
-            (distances[old_start, old_end] - distances[new_start, new_end]) * unique,
-            axis=1,
-        )
-    else:
-        raise ValueError(f"Unknown operator: {operator}")
-
+    first, second, gains = neighborhood(operator, tour, distances)
     index = _best_index(gains)
     return Move(
         operator, int(first[index]), int(second[index]), float(gains[index]), len(gains)
@@ -89,6 +134,8 @@ def _best_index(gains: np.ndarray) -> int:
     """Choose the first numerical tie without masking a real improvement."""
     maximum = float(gains.max())
     tied = gains >= maximum - TIE_TOLERANCE
+    # A tie that does not clear TOLERANCE would be a no-op, so it must not win
+    # over a tied move that does.
     if maximum > TOLERANCE:
         tied &= gains > TOLERANCE
     return int(np.flatnonzero(tied)[0])
@@ -96,17 +143,17 @@ def _best_index(gains: np.ndarray) -> int:
 
 def apply_move(tour: np.ndarray, move: Move) -> np.ndarray:
     """Return a new tour after applying a move."""
-    result = tour.copy()
     first, second = move.first, move.second
     if move.operator == "2opt":
-        result[first + 1 : second + 1] = result[first + 1 : second + 1][::-1]
-    elif move.operator == "relocate":
-        city, anchor = int(result[first]), int(result[second])
-        remainder = [int(value) for value in result if value != city]
-        remainder.insert(remainder.index(anchor) + 1, city)
-        result = np.asarray(remainder, dtype=np.int64)
-    elif move.operator == "swap":
-        result[first], result[second] = result[second], result[first]
-    else:
-        raise ValueError(f"Unknown operator: {move.operator}")
-    return result
+        result = tour.copy()
+        result[first + 1 : second + 1] = tour[first + 1 : second + 1][::-1]
+        return result
+    if move.operator == "relocate":
+        # Deleting the city shifts the anchor left when it came after the city.
+        anchor = second if second < first else second - 1
+        return np.insert(np.delete(tour, first), anchor + 1, tour[first])
+    if move.operator == "swap":
+        result = tour.copy()
+        result[[first, second]] = tour[[second, first]]
+        return result
+    raise ValueError(f"Unknown operator: {move.operator}")
