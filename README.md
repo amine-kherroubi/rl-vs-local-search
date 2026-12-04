@@ -101,3 +101,19 @@ part of this initial implementation.
 These settings were approved for the first working version. The team still
 needs to supply roles and a week plan. Training runs require a separate
 go-ahead.
+
+## Pilot observations (validation only)
+
+The approved baseline pilot used three fixed validation instances at each of
+20, 35, and 50 cities. All 27 baseline episodes reached their relevant local
+optimum by iteration 24: 2-opt by iterations 4–16, random selection by 5–24,
+and VND by 6–18. The 200-iteration budget did not bind in this small pilot.
+This is a warning for interpreting the final gap; it is not a test result.
+The iteration curves will show speed differences that the final gap may hide.
+The exact pilot counts are in `results/validation_pilot_summary.csv`.
+
+The one approved DQN timing pilot used seed 101 and 100,000 training steps.
+Validation-reference preparation took about 68 seconds; the timed training and
+validation phase took 62.8 seconds. The selected checkpoint is from step
+90,000, with a mean gap of 2.272% on 30 validation instances. This result does
+not establish H1 or H2; those need the held-out test set and all five seeds.
