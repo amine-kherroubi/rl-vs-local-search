@@ -101,7 +101,8 @@ roles.
 
 Instances are uniform random points in `[0, 1]²`. Training draws city counts
 uniformly from 20 through 50. Validation and test use separate fixed seeds;
-test uses 100 instances each at 20, 35, and 50 cities. A nearest-neighbor tour
+validation uses 30 instances and test 100 instances each at 20, 35, and 50
+cities. A nearest-neighbor tour
 starts from city 0, with index-order ties. All methods use the same environment,
 instances, starting tours, operator code, and step budget.
 
@@ -114,7 +115,7 @@ fixed solution limit, no wall-clock cutoff, and distances rounded after
 multiplying by one million. The gap uses the reference tour's floating-point
 length.
 
-Six agents are trained, each with five seeds and 100,000 steps per seed:
+Six agents are trained, each with five seeds and 200,000 steps per seed:
 
 | Agent | Algorithm | Action | State | Kicks |
 | :--- | :--- | :--- | :--- | :--- |

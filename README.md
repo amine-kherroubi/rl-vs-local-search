@@ -209,6 +209,23 @@ decisions.
   equals the reduction of the current length, the approved reward, whenever
   there are no kicks.
 
+## Run sizes revised after the first results
+
+In the first DQN runs (100,000 steps, 10 validation instances per size), the
+five seeds' best validation gaps were nearly equal, two pairs of seeds tied
+exactly, and the selected checkpoints ranged from step 20,000 to 90,000: 30
+validation instances barely told checkpoints apart. Each seed took about 70
+seconds. For every agent, therefore:
+
+- 200,000 training steps per seed instead of 100,000: 1,000 episodes, 20 DQN
+  target-network updates at the default interval instead of 10, and 98 PPO
+  updates instead of 49.
+- 30 validation instances per size instead of 10, checked every 20,000 steps
+  instead of 10,000, so each run still compares 10 checkpoints.
+- Unchanged: the 200-iteration budget, the 20 to 50 cities, the five seeds, the
+  library-default hyperparameters with `γ = 1`, and 100 test instances per
+  size. Doubling the test set would roughly double the committed result CSVs.
+
 ## Advanced extension: the agent also chooses the position
 
 The specification's advanced extension, implemented as planned in milestone M5
