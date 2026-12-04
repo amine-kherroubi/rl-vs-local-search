@@ -36,6 +36,7 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
                     "elapsed_seconds": 0.1,
                     "cumulative_evaluated_moves": iteration * 2,
                     "operator": "2opt",
+                    "applied": False,
                 }
             )
     input_path = tmp_path / "test.csv"
@@ -56,6 +57,9 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
     }
     output = tmp_path / "assets"
     build_assets([input_path], output, config, training_dir)
+    assert (output / "gap_by_iteration_early.png").exists()
+    optimum = pd.read_csv(output / "baseline_optimum_summary.csv")
+    assert optimum.loc[optimum["method"] == "2opt", "reached"].iloc[0] == 2
     comparisons = pd.read_csv(output / "paired_comparisons.csv")
     assert comparisons.loc[comparisons["hypothesis"] == "H1", "mean_difference"].iloc[
         0
