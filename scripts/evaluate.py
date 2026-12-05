@@ -8,10 +8,16 @@ from pathlib import Path
 
 import numpy as np
 
-from tsp_rl.baselines import RandomPolicy, TwoOptPolicy, VNDPolicy
+from tsp_rl.baselines import (
+    PositionRandomPolicy,
+    RandomPolicy,
+    TwoOptPolicy,
+    VNDPolicy,
+)
 from tsp_rl.environment import TSPEnv
 from tsp_rl.instances import generate_instance
 from tsp_rl.operators import OPERATORS
+from tsp_rl.position_env import PositionTSPEnv
 from tsp_rl.reference import ReferenceCache, coordinate_key
 
 FIELDNAMES = (
@@ -56,9 +62,20 @@ def evaluate_episode(
     budget: int,
     rng: np.random.Generator,
     model=None,
+    max_size: int = 50,
+    accept_non_improving: bool = False,
 ) -> list[dict]:
     """Run one policy through the shared environment for every budgeted step."""
-    env = TSPEnv(sizes=(len(coordinates),), budget=budget)
+    is_position = method in ("position_random", "position_ppo")
+    if is_position:
+        env = PositionTSPEnv(
+            sizes=(len(coordinates),),
+            max_size=max_size,
+            budget=budget,
+            accept_non_improving=accept_non_improving,
+        )
+    else:
+        env = TSPEnv(sizes=(len(coordinates),), budget=budget)
     observation, initial = env.reset(options={"coordinates": coordinates})
     if method == "2opt":
         policy = TwoOptPolicy()
@@ -66,7 +83,9 @@ def evaluate_episode(
         policy = RandomPolicy(rng)
     elif method == "vnd":
         policy = VNDPolicy()
-    elif method == "dqn" and model is not None:
+    elif method == "position_random":
+        policy = PositionRandomPolicy(rng)
+    elif method in ("dqn", "ppo", "position_ppo") and model is not None:
         policy = None
     else:
         raise ValueError(f"Unknown method or missing model: {method}")
@@ -74,13 +93,20 @@ def evaluate_episode(
     evaluated = 0
     start = time.perf_counter()
     for iteration in range(1, budget + 1):
-        if policy is None:
+        if method == "position_ppo":
+            action, _ = model.predict(
+                observation, deterministic=True, action_masks=env.action_masks()
+            )
+            action = int(action)
+        elif method == "position_random":
+            action = policy.choose(env.action_masks())
+        elif policy is None:
             action, _ = model.predict(observation, deterministic=True)
             action = int(action)
         else:
             action = policy.choose()
         observation, _, terminated, truncated, info = env.step(action)
-        if policy is not None:
+        if policy is not None and hasattr(policy, "update"):
             policy.update(info["applied"])
         evaluated += info["evaluated_moves"]
         rows.append(
@@ -132,8 +158,16 @@ def main() -> None:
         "--instances", type=int, help="Override count for a short pilot"
     )
     parser.add_argument("--methods", nargs="+", default=("2opt", "random", "vnd"))
-    parser.add_argument("--model", type=Path, help="DQN checkpoint, when using dqn")
-    parser.add_argument("--training-seed", type=int, help="Seed used for the DQN model")
+    parser.add_argument(
+        "--model", type=Path, help="Model checkpoint for dqn, ppo, or position_ppo"
+    )
+    parser.add_argument("--training-seed", type=int, help="Seed used for the RL model")
+    parser.add_argument(
+        "--eval-seeds",
+        type=int,
+        nargs="+",
+        help="Optional rollout seeds (e.g. for multi-seed random controls)",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--pilot-summary",
@@ -149,22 +183,46 @@ def main() -> None:
             method not in ("2opt", "random", "vnd") for method in args.methods
         ):
             parser.error("--pilot-summary requires validation baseline methods")
+    if args.eval_seeds is not None and any(
+        method not in ("random", "position_random") for method in args.methods
+    ):
+        parser.error("--eval-seeds is only supported with random baselines")
+    eval_seeds: list[int | None] = (
+        list(args.eval_seeds) if args.eval_seeds is not None else [None]
+    )
     with args.config.open("rb") as handle:
-        config = tomllib.load(handle)["experiment"]
+        full_config = tomllib.load(handle)
+    config = full_config["experiment"]
+    pos_config = full_config.get("position_ppo", {})
+    max_size = pos_config.get("max_size", 50)
+    accept_non_improving = pos_config.get("accept_non_improving", False)
     count = (
         config["test_instances_per_size"] if args.instances is None else args.instances
     )
     if count < 1:
         parser.error("--instances must be positive")
     model = None
-    if "dqn" in args.methods:
+    rl_methods = [m for m in args.methods if m in ("dqn", "ppo", "position_ppo")]
+    if len(rl_methods) > 1:
+        parser.error("Evaluate at most one RL method per invocation")
+    if rl_methods:
         if args.model is None or args.training_seed is None:
-            parser.error("--model and --training-seed are required for dqn")
+            parser.error("--model and --training-seed are required for RL methods")
         import torch
-        from stable_baselines3 import DQN
 
         torch.set_num_threads(1)
-        model = DQN.load(args.model, device="cpu")
+        if rl_methods[0] == "dqn":
+            from stable_baselines3 import DQN
+
+            model = DQN.load(args.model, device="cpu")
+        elif rl_methods[0] == "ppo":
+            from stable_baselines3 import PPO
+
+            model = PPO.load(args.model, device="cpu")
+        else:
+            from sb3_contrib import MaskablePPO
+
+            model = MaskablePPO.load(args.model, device="cpu")
     output = args.output or Path(f"results/{args.split}.csv")
     output.parent.mkdir(parents=True, exist_ok=True)
     cache = ReferenceCache(args.reference_cache, config["reference_solution_limit"])
@@ -179,46 +237,63 @@ def main() -> None:
                 )
                 reference_length, _ = cache.get(coordinates)
                 for method in args.methods:
-                    rng = np.random.default_rng(
-                        np.random.SeedSequence(
+                    for eval_seed in eval_seeds:
+                        seed_tuple = (
                             (config[f"{args.split}_seed"], size, index, 9001)
+                            if eval_seed is None
+                            else (
+                                config[f"{args.split}_seed"],
+                                size,
+                                index,
+                                9001,
+                                eval_seed,
+                            )
                         )
-                    )
-                    episode_rows = evaluate_episode(
-                        coordinates,
-                        method,
-                        reference_length,
-                        config["budget"],
-                        rng,
-                        model,
-                    )
-                    for row in episode_rows:
-                        writer.writerow(
-                            {
-                                "split": args.split,
-                                "size": size,
-                                "instance": index,
-                                "instance_key": coordinate_key(coordinates),
-                                "method": method,
-                                "training_seed": args.training_seed
-                                if method == "dqn"
-                                else "",
-                                **row,
-                            }
+                        rng = np.random.default_rng(np.random.SeedSequence(seed_tuple))
+                        episode_rows = evaluate_episode(
+                            coordinates,
+                            method,
+                            reference_length,
+                            config["budget"],
+                            rng,
+                            model,
+                            max_size=max_size,
+                            accept_non_improving=accept_non_improving,
                         )
-                    if args.pilot_summary is not None:
-                        optimum = first_local_optimum_iteration(episode_rows, method)
-                        pilot_rows.append(
-                            {
-                                "split": args.split,
-                                "size": size,
-                                "instance": index,
-                                "method": method,
-                                "first_local_optimum_iteration": optimum,
-                                "reached_within_budget": optimum is not None,
-                                "final_gap_percent": episode_rows[-1]["gap_percent"],
-                            }
+                        seed_column = (
+                            args.training_seed
+                            if method in ("dqn", "ppo", "position_ppo")
+                            else (eval_seed if eval_seed is not None else "")
                         )
+                        for row in episode_rows:
+                            writer.writerow(
+                                {
+                                    "split": args.split,
+                                    "size": size,
+                                    "instance": index,
+                                    "instance_key": coordinate_key(coordinates),
+                                    "method": method,
+                                    "training_seed": seed_column,
+                                    **row,
+                                }
+                            )
+                        if args.pilot_summary is not None:
+                            optimum = first_local_optimum_iteration(
+                                episode_rows, method
+                            )
+                            pilot_rows.append(
+                                {
+                                    "split": args.split,
+                                    "size": size,
+                                    "instance": index,
+                                    "method": method,
+                                    "first_local_optimum_iteration": optimum,
+                                    "reached_within_budget": optimum is not None,
+                                    "final_gap_percent": episode_rows[-1][
+                                        "gap_percent"
+                                    ],
+                                }
+                            )
     if args.pilot_summary is not None:
         args.pilot_summary.parent.mkdir(parents=True, exist_ok=True)
         with args.pilot_summary.open("w", newline="") as handle:
