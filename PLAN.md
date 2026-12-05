@@ -1,7 +1,8 @@
 # Plan: RL operator selection vs. local search on the TSP
 
-> **Status:** proposal for the team. No code is written until the team approves
-> sections 2 to 4. The approved answers then go into the README.
+> **Status:** complete. All decisions are recorded in `README.md` (no team week
+> plan or roles supplied), all milestones (M0–M6) are implemented, verified,
+> and run on CPU, and the full 7-part report is in `report/report.md`.
 
 ## 1. Hypothesis
 
