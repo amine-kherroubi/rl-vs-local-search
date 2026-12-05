@@ -66,3 +66,12 @@ def test_applied_records_the_move_not_rounded_reward(monkeypatch):
     assert info["applied"]
     assert 0 < reward < TOLERANCE
     assert not np.array_equal(info["tour"], original_tour)
+
+
+@pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
+def test_reset_rejects_non_finite_coordinates(bad_value: float):
+    """Externally supplied coordinates with NaN or Inf must fail loudly."""
+    env = TSPEnv(sizes=(4,), budget=1)
+    coordinates = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [bad_value, 1.0]])
+    with pytest.raises(ValueError, match="finite"):
+        env.reset(options={"coordinates": coordinates})
