@@ -59,6 +59,8 @@ class TSPEnv(gym.Env):
             coordinates = generate_instance(size, self.np_random)
         if coordinates.ndim != 2 or coordinates.shape[1] != 2 or len(coordinates) < 4:
             raise ValueError("coordinates must have shape (n, 2), n >= 4")
+        if not np.isfinite(coordinates).all():
+            raise ValueError("coordinates must be finite")
         self.coordinates = coordinates.copy()
         self.distances = distance_matrix(self.coordinates)
         self.tour = nearest_neighbor_tour(self.distances)

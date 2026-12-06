@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 
 from tsp_rl.instances import distance_matrix, generate_instance, tour_length
-from tsp_rl.operators import TIE_TOLERANCE, Move, _best_index, apply_move, best_move
+from tsp_rl.operators import (
+    TIE_TOLERANCE,
+    Move,
+    _best_index,
+    apply_move,
+    best_move,
+    move_gain,
+)
 
 
 def all_moves(operator: str, size: int):
@@ -52,6 +59,22 @@ def test_best_move_matches_brute_force(operator: str, size: int):
         assert best.evaluated == len(candidates)
         assert (best.first, best.second) == candidates[best_index]
         assert best.gain == pytest.approx(exact[best_index], abs=1e-12)
+        for (first, second), expected_gain in zip(candidates, exact, strict=True):
+            assert move_gain(operator, tour, distances, first, second) == pytest.approx(
+                expected_gain, abs=1e-12
+            )
+
+
+def test_move_gain_rejects_invalid_pairs():
+    """Single-move gain rejects structurally invalid positions."""
+    distances = distance_matrix(generate_instance(5, np.random.default_rng(0)))
+    tour = np.arange(5)
+    with pytest.raises(ValueError, match="Invalid 2opt pair"):
+        move_gain("2opt", tour, distances, 0, 4)
+    with pytest.raises(ValueError, match="Invalid relocate pair"):
+        move_gain("relocate", tour, distances, 2, 1)
+    with pytest.raises(ValueError, match="Invalid swap pair"):
+        move_gain("swap", tour, distances, 3, 2)
 
 
 def test_tie_tolerance_does_not_hide_improvement():

@@ -1,0 +1,4 @@
+size,hypothesis,left_method,right_method,instances,mean_difference,ci_low,ci_high,supported,left_worse_count,left_better_count
+20,H_pos,position_ppo,position_random,100,-6.290605701841852,-7.2249634121557555,-5.38719957661355,True,5,95
+35,H_pos,position_ppo,position_random,100,-13.683395629556971,-15.18577300171141,-12.297038431547366,True,1,98
+50,H_pos,position_ppo,position_random,100,-13.344879406901862,-14.352594134850161,-12.324877306997813,True,0,100

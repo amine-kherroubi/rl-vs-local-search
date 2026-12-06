@@ -21,27 +21,42 @@ class Move:
     evaluated: int
 
 
-def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:
-    """Find the first largest-gain move in a complete neighborhood."""
-    size = len(tour)
+def valid_move_pairs(operator: str, size: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return all structurally valid (first, second) index pairs in canonical order."""
     if operator == "2opt":
         first, second = np.triu_indices(size, k=2)
         valid = ~((first == 0) & (second == size - 1))
-        first, second = first[valid], second[valid]
-        a, b = tour[first], tour[(first + 1) % size]
-        c, d = tour[second], tour[(second + 1) % size]
-        gains = distances[a, b] + distances[c, d] - distances[a, c] - distances[b, d]
-    elif operator == "relocate":
+        return first[valid], second[valid]
+    if operator == "relocate":
         first = np.repeat(np.arange(size), size)
         second = np.tile(np.arange(size), size)
         valid = (second != first) & (second != (first - 1) % size)
-        first, second = first[valid], second[valid]
+        return first[valid], second[valid]
+    if operator == "swap":
+        return np.triu_indices(size, k=1)
+    raise ValueError(f"Unknown operator: {operator}")
+
+
+def _compute_gains(
+    operator: str,
+    tour: np.ndarray,
+    distances: np.ndarray,
+    first: np.ndarray,
+    second: np.ndarray,
+) -> np.ndarray:
+    """Compute exact tour-length reductions for candidate index arrays."""
+    size = len(tour)
+    if operator == "2opt":
+        a, b = tour[first], tour[(first + 1) % size]
+        c, d = tour[second], tour[(second + 1) % size]
+        return distances[a, b] + distances[c, d] - distances[a, c] - distances[b, d]
+    if operator == "relocate":
         previous = tour[(first - 1) % size]
         city = tour[first]
         following = tour[(first + 1) % size]
         anchor = tour[second]
         after_anchor = tour[(second + 1) % size]
-        gains = (
+        return (
             distances[previous, city]
             + distances[city, following]
             + distances[anchor, after_anchor]
@@ -49,8 +64,7 @@ def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:
             - distances[anchor, city]
             - distances[city, after_anchor]
         )
-    elif operator == "swap":
-        first, second = np.triu_indices(size, k=1)
+    if operator == "swap":
         edge_starts = np.stack(
             ((first - 1) % size, first, (second - 1) % size, second), axis=1
         )
@@ -72,13 +86,47 @@ def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:
             tour[second, None],
             np.where(edge_ends == second[:, None], tour[first, None], old_end),
         )
-        gains = np.sum(
+        return np.sum(
             (distances[old_start, old_end] - distances[new_start, new_end]) * unique,
             axis=1,
         )
-    else:
-        raise ValueError(f"Unknown operator: {operator}")
+    raise ValueError(f"Unknown operator: {operator}")
 
+
+def _is_valid_pair(operator: str, size: int, first: int, second: int) -> bool:
+    """Check whether (first, second) is structurally valid for a tour of length size."""
+    if not (0 <= first < size and 0 <= second < size):
+        return False
+    if operator == "2opt":
+        return second >= first + 2 and (first, second) != (0, size - 1)
+    if operator == "relocate":
+        return second != first and second != (first - 1) % size
+    if operator == "swap":
+        return second > first
+    raise ValueError(f"Unknown operator: {operator}")
+
+
+def move_gain(
+    operator: str, tour: np.ndarray, distances: np.ndarray, first: int, second: int
+) -> float:
+    """Return the exact tour-length reduction for a single valid (first, second) move."""
+    size = len(tour)
+    if not _is_valid_pair(operator, size, first, second):
+        raise ValueError(f"Invalid {operator} pair ({first}, {second}) for size {size}")
+    gains = _compute_gains(
+        operator,
+        tour,
+        distances,
+        np.asarray([first], dtype=np.int64),
+        np.asarray([second], dtype=np.int64),
+    )
+    return float(gains[0])
+
+
+def best_move(operator: str, tour: np.ndarray, distances: np.ndarray) -> Move:
+    """Find the first largest-gain move in a complete neighborhood."""
+    first, second = valid_move_pairs(operator, len(tour))
+    gains = _compute_gains(operator, tour, distances, first, second)
     index = _best_index(gains)
     return Move(
         operator, int(first[index]), int(second[index]), float(gains[index]), len(gains)
