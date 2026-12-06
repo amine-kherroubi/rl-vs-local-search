@@ -43,3 +43,15 @@ class VNDPolicy:
     def update(self, improved: bool) -> None:
         """Advance after failure and restart after improvement."""
         self.operator = 0 if improved else min(self.operator + 1, len(OPERATORS) - 1)
+
+
+class PositionRandomPolicy:
+    """Choose uniformly among structurally valid (operator, first, second) actions."""
+
+    def __init__(self, rng: np.random.Generator):
+        self.rng = rng
+
+    def choose(self, mask: np.ndarray) -> int:
+        """Sample one valid action index from the current boolean mask."""
+        valid = np.flatnonzero(mask)
+        return int(valid[int(self.rng.integers(len(valid)))])

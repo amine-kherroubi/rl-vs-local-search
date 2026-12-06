@@ -13,6 +13,10 @@ from scripts.evaluate import first_local_optimum_iteration
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+OPERATOR_METHODS = ("2opt", "random", "vnd", "dqn", "ppo")
+POSITION_METHODS = ("position_random", "position_ppo")
+RL_METHODS = ("dqn", "ppo", "position_ppo")
+
 
 def confidence_interval(values: np.ndarray, rng: np.random.Generator, samples: int):
     """Return a percentile bootstrap interval for the mean."""
@@ -21,10 +25,16 @@ def confidence_interval(values: np.ndarray, rng: np.random.Generator, samples: i
     return tuple(np.percentile(means, (2.5, 97.5)))
 
 
-def build_assets(
-    inputs: list[Path], output_dir: Path, config: dict, training_dir: Path
-) -> None:
-    """Summarize saved test episodes and draw the planned comparison figures."""
+def _deduplicate_random_baselines(data: pd.DataFrame) -> pd.DataFrame:
+    """Prefer multi-seed random runs over legacy single-seed rows when both exist."""
+    for method in ("random", "position_random"):
+        mask = data["method"] == method
+        if (data.loc[mask, "training_seed"] >= 0).any():
+            data = data.loc[~(mask & (data["training_seed"] < 0))].copy()
+    return data
+
+
+def _load_and_validate(inputs: list[Path], config: dict) -> pd.DataFrame:
     frames = [pd.read_csv(path) for path in inputs]
     data = pd.concat(frames, ignore_index=True)
     data = data.loc[data["split"] == "test"].copy()
@@ -43,6 +53,8 @@ def build_assets(
     if data[required].isna().any().any():
         raise ValueError("Test results contain missing required values")
     data["training_seed"] = data["training_seed"].fillna(-1).astype(int)
+    data = _deduplicate_random_baselines(data)
+
     episode_key = ["size", "instance", "method", "training_seed"]
     row_key = [*episode_key, "iteration"]
     if data.duplicated(row_key).any():
@@ -54,22 +66,185 @@ def build_assets(
         raise ValueError("Incomplete evaluation episode")
     if data["iteration"].min() != 1 or data["iteration"].max() != config["budget"]:
         raise ValueError("Iteration values exceed the configured budget")
+
     final = data.loc[data["iteration"] == config["budget"]].copy()
     if final.empty:
         raise ValueError("No complete test episodes found")
     expected_instances = set(range(config["test_instances_per_size"]))
+    present_methods = set(final["method"].unique())
     for size in config["test_sizes"]:
         size_rows = final.loc[final["size"] == size]
         for method in ("2opt", "random", "dqn"):
             method_rows = size_rows.loc[size_rows["method"] == method]
             if set(method_rows["instance"]) != expected_instances:
                 raise ValueError(f"Incomplete {method} test set at size {size}")
+        for method in present_methods:
+            method_rows = size_rows.loc[size_rows["method"] == method]
+            if set(method_rows["instance"]) != expected_instances:
+                raise ValueError(f"Incomplete {method} test set at size {size}")
+            if method in RL_METHODS:
+                for seed in config["training_seeds"]:
+                    seed_rows = method_rows.loc[method_rows["training_seed"] == seed]
+                    if set(seed_rows["instance"]) != expected_instances:
+                        label = "DQN" if method == "dqn" else method
+                        raise ValueError(
+                            f"Incomplete {label} seed {seed} at size {size}"
+                        )
+    return data
+
+
+def _load_training_summaries(
+    present_methods: set[str], config: dict, training_dir: Path
+) -> tuple[dict[str, float], dict[str, float | None], list[pd.DataFrame]]:
+    mean_training: dict[str, float] = {}
+    mean_validation: dict[str, float | None] = {}
+    all_summaries = []
+    for method in RL_METHODS:
+        if method not in present_methods:
+            continue
+        method_rows = []
         for seed in config["training_seeds"]:
-            seed_rows = size_rows.loc[
-                (size_rows["method"] == "dqn") & (size_rows["training_seed"] == seed)
-            ]
-            if set(seed_rows["instance"]) != expected_instances:
-                raise ValueError(f"Incomplete DQN seed {seed} at size {size}")
+            path = training_dir / f"{method}_seed_{seed}_summary.csv"
+            if not path.exists():
+                raise ValueError(f"Missing training-time record: {path}")
+            summary = pd.read_csv(path)
+            if len(summary) != 1 or int(summary["seed"].iloc[0]) != seed:
+                raise ValueError(f"Invalid training summary: {path}")
+            summary = summary.copy()
+            summary.insert(0, "method", method)
+            if "validation_seconds" not in summary.columns:
+                summary["validation_seconds"] = np.nan
+            method_rows.append(summary)
+        combined = pd.concat(method_rows, ignore_index=True)
+        mean_training[method] = float(combined["training_seconds"].mean())
+        val_col = combined["validation_seconds"].dropna()
+        mean_validation[method] = float(val_col.mean()) if not val_col.empty else None
+        all_summaries.append(combined)
+    return mean_training, mean_validation, all_summaries
+
+
+def _paired_comparison(
+    wide: pd.DataFrame,
+    left: str,
+    right: str,
+    hypothesis: str,
+    size: int,
+    rng: np.random.Generator,
+    samples: int,
+) -> dict:
+    paired = wide[[left, right]].dropna()
+    differences = (paired[left] - paired[right]).to_numpy()
+    low, high = confidence_interval(differences, rng, samples)
+    return {
+        "size": size,
+        "hypothesis": hypothesis,
+        "left_method": left,
+        "right_method": right,
+        "instances": len(differences),
+        "mean_difference": float(differences.mean()),
+        "ci_low": low,
+        "ci_high": high,
+        "supported": bool(high < 0),
+        "left_worse_count": int((differences > 0).sum()),
+        "left_better_count": int((differences < 0).sum()),
+    }
+
+
+def _plot_convergence(
+    data: pd.DataFrame,
+    methods: tuple[str, ...],
+    sizes: list[int],
+    budget: int,
+    output_dir: Path,
+    stem: str,
+    early_limit: int | None = None,
+) -> None:
+    sub = data.loc[data["method"].isin(methods)]
+    if sub.empty:
+        return
+    curves = sub.groupby(["size", "method", "iteration"], as_index=False)[
+        "gap_percent"
+    ].mean()
+    figure, axes = plt.subplots(1, len(sizes), figsize=(15, 4))
+    for axis, size in zip(np.atleast_1d(axes), sizes, strict=True):
+        size_part = curves.loc[curves["size"] == size]
+        for method in methods:
+            group = size_part.loc[size_part["method"] == method]
+            if not group.empty:
+                axis.plot(group["iteration"], group["gap_percent"], label=method)
+        axis.set(title=f"{size} cities", xlabel="Iteration", ylabel="Mean gap (%)")
+        axis.legend()
+    figure.tight_layout()
+    figure.savefig(output_dir / f"{stem}.png", dpi=150)
+    if early_limit is not None:
+        for axis in np.atleast_1d(axes):
+            axis.set_xlim(0, min(early_limit, budget))
+        figure.savefig(output_dir / f"{stem}_early.png", dpi=150)
+    plt.close(figure)
+
+
+def _plot_operator_choices(data: pd.DataFrame, output_dir: Path) -> None:
+    rl_present = [m for m in RL_METHODS if m in set(data["method"].unique())]
+    if not rl_present:
+        return
+    figure, axes = plt.subplots(
+        1, len(rl_present), figsize=(6 * len(rl_present), 4), squeeze=False
+    )
+    for axis, method in zip(axes[0], rl_present, strict=True):
+        choices = data.loc[data["method"] == method]
+        frequencies = (
+            choices.groupby(["iteration", "operator"]).size().unstack(fill_value=0)
+        )
+        frequencies = frequencies.div(frequencies.sum(axis=1), axis=0)
+        frequencies.plot.area(ax=axis)
+        axis.set(
+            title=method,
+            xlabel="Iteration",
+            ylabel="Fraction of choices",
+            ylim=(0, 1),
+        )
+    figure.tight_layout()
+    figure.savefig(output_dir / "operator_choices.png", dpi=150)
+    plt.close(figure)
+
+
+def _plot_gap_vs_evaluations(
+    summary_df: pd.DataFrame, sizes: list[int], output_dir: Path
+) -> None:
+    figure, axes = plt.subplots(1, len(sizes), figsize=(15, 4.2))
+    for axis, size in zip(np.atleast_1d(axes), sizes, strict=True):
+        part = summary_df.loc[summary_df["size"] == size]
+        for _, row in part.iterrows():
+            marker = "^" if row["suite"] == "position" else "o"
+            axis.scatter(
+                row["mean_evaluated_moves"],
+                row["mean_gap_percent"],
+                marker=marker,
+                s=75,
+                alpha=0.9,
+                label=row["method"],
+            )
+        axis.set_xscale("log")
+        axis.grid(True, which="both", linestyle=":", alpha=0.4)
+        axis.set(
+            title=f"{size} cities",
+            xlabel="Mean evaluated moves (log scale)",
+            ylabel="Mean final gap (%)",
+        )
+        axis.legend(loc="center left", fontsize=8, framealpha=0.9)
+    figure.tight_layout()
+    figure.savefig(output_dir / "gap_vs_evaluations.png", dpi=150)
+    plt.close(figure)
+
+
+def build_assets(
+    inputs: list[Path], output_dir: Path, config: dict, training_dir: Path
+) -> None:
+    """Summarize saved test episodes and draw the planned comparison figures."""
+    data = _load_and_validate(inputs, config)
+    final = data.loc[data["iteration"] == config["budget"]].copy()
+    present_methods = set(final["method"].unique())
+
     output_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(config["bootstrap_seed"])
 
@@ -84,6 +259,7 @@ def build_assets(
         low, high = confidence_interval(values, rng, config["bootstrap_samples"])
         summaries.append(
             {
+                "suite": "position" if method in POSITION_METHODS else "operator",
                 "size": size,
                 "method": method,
                 "instances": len(values),
@@ -94,69 +270,97 @@ def build_assets(
                 "mean_evaluated_moves": group["evaluated_moves"].mean(),
             }
         )
-    pd.DataFrame(summaries).to_csv(output_dir / "method_summary.csv", index=False)
+    summary_df = pd.DataFrame(summaries)
+    summary_df.to_csv(output_dir / "method_summary.csv", index=False)
 
-    training_times = {}
-    training_summaries = []
-    for seed in config["training_seeds"]:
-        path = training_dir / f"dqn_seed_{seed}_summary.csv"
-        if not path.exists():
-            raise ValueError(f"Missing training-time record: {path}")
-        summary = pd.read_csv(path)
-        if len(summary) != 1 or int(summary["seed"].iloc[0]) != seed:
-            raise ValueError(f"Invalid training summary: {path}")
-        training_times[seed] = float(summary["training_seconds"].iloc[0])
-        training_summaries.append(summary)
-    pd.concat(training_summaries, ignore_index=True).to_csv(
-        output_dir / "dqn_training_summary.csv", index=False
+    mean_training, mean_validation, training_tables = _load_training_summaries(
+        present_methods, config, training_dir
     )
-    resources = pd.DataFrame(summaries)[
-        ["size", "method", "median_episode_seconds", "mean_evaluated_moves"]
+    if training_tables:
+        all_training = pd.concat(training_tables, ignore_index=True)
+        all_training.to_csv(output_dir / "agent_training_summary.csv", index=False)
+        dqn_only = all_training.loc[all_training["method"] == "dqn"].drop(
+            columns=["method"]
+        )
+        if not dqn_only.empty:
+            dqn_only.to_csv(output_dir / "dqn_training_summary.csv", index=False)
+
+    resources = summary_df[
+        ["suite", "size", "method", "median_episode_seconds", "mean_evaluated_moves"]
     ].copy()
-    resources["mean_training_seconds"] = resources["method"].map(
-        {"dqn": np.mean(list(training_times.values()))}
+    resources["mean_training_seconds"] = (
+        resources["method"].map(mean_training).fillna(0.0)
     )
-    resources.loc[resources["method"] != "dqn", "mean_training_seconds"] = 0.0
+    resources["mean_validation_seconds"] = resources["method"].map(mean_validation)
     resources.to_csv(output_dir / "resource_summary.csv", index=False)
 
-    seed_summary = (
-        final.loc[final["method"] == "dqn"]
-        .groupby(["size", "training_seed"], as_index=False)["gap_percent"]
-        .mean()
-    )
-    seed_summary.to_csv(output_dir / "dqn_seed_summary.csv", index=False)
+    for method in RL_METHODS:
+        if method in present_methods:
+            seed_summary = (
+                final.loc[final["method"] == method]
+                .groupby(["size", "training_seed"], as_index=False)["gap_percent"]
+                .mean()
+            )
+            seed_summary.to_csv(output_dir / f"{method}_seed_summary.csv", index=False)
 
     comparisons = []
+    position_comparisons = []
     for size in sorted(final["size"].unique()):
         part = per_instance.loc[per_instance["size"] == size]
         wide = part.pivot(index="instance", columns="method", values="gap_percent")
-        if "dqn" not in wide:
-            continue
-        for baseline, hypothesis in (("2opt", "H1"), ("random", "H2")):
-            if baseline not in wide:
+        for agent, h1, h2, hv in (
+            ("dqn", "H1", "H2", "dqn_vs_vnd"),
+            ("ppo", "H1_ppo", "H2_ppo", "ppo_vs_vnd"),
+        ):
+            if agent not in wide:
                 continue
-            paired = wide[["dqn", baseline]].dropna()
-            differences = (paired["dqn"] - paired[baseline]).to_numpy()
-            low, high = confidence_interval(
-                differences, rng, config["bootstrap_samples"]
-            )
+            for baseline, hyp in (("2opt", h1), ("random", h2), ("vnd", hv)):
+                if baseline in wide:
+                    comparisons.append(
+                        _paired_comparison(
+                            wide,
+                            agent,
+                            baseline,
+                            hyp,
+                            size,
+                            rng,
+                            config["bootstrap_samples"],
+                        )
+                    )
+        if "ppo" in wide and "dqn" in wide:
             comparisons.append(
-                {
-                    "size": size,
-                    "hypothesis": hypothesis,
-                    "instances": len(differences),
-                    "mean_difference": differences.mean(),
-                    "ci_low": low,
-                    "ci_high": high,
-                    "supported": high < 0,
-                }
+                _paired_comparison(
+                    wide,
+                    "ppo",
+                    "dqn",
+                    "ppo_vs_dqn",
+                    size,
+                    rng,
+                    config["bootstrap_samples"],
+                )
+            )
+        if "position_ppo" in wide and "position_random" in wide:
+            position_comparisons.append(
+                _paired_comparison(
+                    wide,
+                    "position_ppo",
+                    "position_random",
+                    "H_pos",
+                    size,
+                    rng,
+                    config["bootstrap_samples"],
+                )
             )
     pd.DataFrame(comparisons).to_csv(output_dir / "paired_comparisons.csv", index=False)
+    if position_comparisons:
+        pd.DataFrame(position_comparisons).to_csv(
+            output_dir / "position_paired_comparisons.csv", index=False
+        )
 
     optimum_rows = []
     baseline_data = data.loc[data["method"].isin(("2opt", "random", "vnd"))]
-    for (size, instance, method), group in baseline_data.groupby(
-        ["size", "instance", "method"]
+    for (size, instance, method, seed), group in baseline_data.groupby(
+        ["size", "instance", "method", "training_seed"]
     ):
         episode = group.sort_values("iteration")[
             ["iteration", "operator", "applied"]
@@ -166,6 +370,7 @@ def build_assets(
                 "size": size,
                 "instance": instance,
                 "method": method,
+                "training_seed": seed,
                 "first_local_optimum_iteration": first_local_optimum_iteration(
                     episode, method
                 ),
@@ -173,33 +378,36 @@ def build_assets(
         )
     optima = pd.DataFrame(optimum_rows)
     optimum_summary = optima.groupby(["size", "method"], as_index=False).agg(
-        instances=("instance", "count"),
+        episodes=("instance", "count"),
         reached=("first_local_optimum_iteration", "count"),
         median_step=("first_local_optimum_iteration", "median"),
         latest_step=("first_local_optimum_iteration", "max"),
     )
     optimum_summary.to_csv(output_dir / "baseline_optimum_summary.csv", index=False)
 
-    curves = data.groupby(["size", "method", "iteration"], as_index=False)[
-        "gap_percent"
-    ].mean()
-    figure, axes = plt.subplots(1, len(config["test_sizes"]), figsize=(15, 4))
-    for axis, size in zip(np.atleast_1d(axes), config["test_sizes"], strict=True):
-        for method, group in curves.loc[curves["size"] == size].groupby("method"):
-            axis.plot(group["iteration"], group["gap_percent"], label=method)
-        axis.set(title=f"{size} cities", xlabel="Iteration", ylabel="Mean gap (%)")
-        axis.legend()
-    figure.tight_layout()
-    figure.savefig(output_dir / "gap_by_iteration.png", dpi=150)
-    for axis in np.atleast_1d(axes):
-        axis.set_xlim(0, min(50, config["budget"]))
-    figure.savefig(output_dir / "gap_by_iteration_early.png", dpi=150)
-    plt.close(figure)
+    _plot_convergence(
+        data,
+        OPERATOR_METHODS,
+        config["test_sizes"],
+        config["budget"],
+        output_dir,
+        "gap_by_iteration",
+        early_limit=50,
+    )
+    _plot_convergence(
+        data,
+        POSITION_METHODS,
+        config["test_sizes"],
+        config["budget"],
+        output_dir,
+        "position_gap_by_iteration",
+    )
 
+    op_per_instance = per_instance.loc[per_instance["method"].isin(OPERATOR_METHODS)]
     figure, axes = plt.subplots(1, len(config["test_sizes"]), figsize=(15, 4))
     for axis, size in zip(np.atleast_1d(axes), config["test_sizes"], strict=True):
-        part = per_instance.loc[per_instance["size"] == size]
-        methods = sorted(part["method"].unique())
+        part = op_per_instance.loc[op_per_instance["size"] == size]
+        methods = [m for m in OPERATOR_METHODS if m in set(part["method"].unique())]
         axis.boxplot(
             [part.loc[part["method"] == method, "gap_percent"] for method in methods],
             tick_labels=methods,
@@ -209,17 +417,8 @@ def build_assets(
     figure.savefig(output_dir / "gap_distribution.png", dpi=150)
     plt.close(figure)
 
-    choices = data.loc[data["method"] == "dqn"]
-    if not choices.empty:
-        frequencies = (
-            choices.groupby(["iteration", "operator"]).size().unstack(fill_value=0)
-        )
-        frequencies = frequencies.div(frequencies.sum(axis=1), axis=0)
-        axis = frequencies.plot.area(figsize=(8, 4))
-        axis.set(xlabel="Iteration", ylabel="Fraction of DQN choices")
-        axis.figure.tight_layout()
-        axis.figure.savefig(output_dir / "operator_choices.png", dpi=150)
-        plt.close(axis.figure)
+    _plot_operator_choices(data, output_dir)
+    _plot_gap_vs_evaluations(summary_df, config["test_sizes"], output_dir)
 
 
 def main() -> None:
