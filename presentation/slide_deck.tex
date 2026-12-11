@@ -23,20 +23,120 @@
 % cannot put in PDF bookmarks; keep only the translated text there.
 \pdfstringdefDisableCommands{\def\translate#1{#1}}
 
+\usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{pifont}
 \usepackage[semibold,light]{FiraSans}
 \usepackage{FiraMono}
+\usepackage{tikz}
 
-% babel-french makes ; : ! ? active, which breaks TikZ syntax inside frames.
-\usetikzlibrary{babel}
+% babel-french makes ; : ! ? active at \begin{document}, and a frame reads its
+% whole body before TikZ runs, so TikZ code typed inside a frame meets active
+% characters that this library cannot undo. The figures are therefore defined
+% below, in the preamble, where these characters are still normal; the library
+% makes TikZ expect normal characters when the figures are drawn.
+\usetikzlibrary{arrows.meta, babel}
 
 \graphicspath{{figures/}}
+
+% Names used on many slides; \mbox keeps each one on a single line.
+\newcommand{\opdeuxopt}{\mbox{2-opt}}
+\newcommand{\oprelocate}{\textit{relocate}}
+\newcommand{\opswap}{\textit{swap}}
+\newcommand{\positionppo}{\mbox{Position-PPO}}
+\newcommand{\positionalea}{\mbox{Position-aléatoire}}
+% Verdict of a hypothesis test: confidence interval entirely below 0, or not.
+\newcommand{\verdictoui}{\ding{51}}
+\newcommand{\verdictnon}{\ding{55}}
+
+% In the move diagrams, thin edges stay in the tour, dashed edges leave it, and
+% thick edges in the theme's alert color enter it.
+\tikzset{
+  ville/.style={circle, fill=black!75, inner sep=0pt, minimum size=4.5pt},
+  garde/.style={draw=black!45, line width=0.7pt},
+  retire/.style={draw=black!45, line width=0.7pt, dashed},
+  ajout/.style={draw=accent, line width=1.6pt},
+}
+\newcommand{\couleuraccent}{%
+  \usebeamercolor{alerted text}\colorlet{accent}{alerted text.fg}}
+
+% One improving move of each operator on a small tour. The shared bounding box
+% gives the three panels the same size.
+\newcommand{\figdeuxopt}{{\couleuraccent
+  \begin{tikzpicture}[scale=0.75]
+    \path[use as bounding box] (-0.2,-0.75) rectangle (2.2,1.95);
+    \coordinate (a) at (0,0);   \coordinate (b) at (2,1.2);
+    \coordinate (c) at (0,1.2); \coordinate (d) at (2,0);
+    \coordinate (h) at (1,1.8); \coordinate (l) at (1,-0.6);
+    \draw[garde] (b) -- (h) -- (c);
+    \draw[garde] (d) -- (l) -- (a);
+    \draw[retire] (a) -- (b);
+    \draw[retire] (c) -- (d);
+    \draw[ajout] (a) -- (c);
+    \draw[ajout] (b) -- (d);
+    \foreach \sommet in {a, b, c, d, h, l} {\node[ville] at (\sommet) {};}
+  \end{tikzpicture}}}
+
+\newcommand{\figrelocate}{{\couleuraccent
+  \begin{tikzpicture}[scale=0.75]
+    \path[use as bounding box] (-0.2,-0.75) rectangle (2.2,1.95);
+    \coordinate (p) at (0,1.4);  \coordinate (q) at (2,1.4);
+    \coordinate (u) at (0,-0.2); \coordinate (v) at (2,-0.2);
+    \coordinate (m) at (1,0.45);
+    \draw[garde] (p) -- (u);
+    \draw[garde] (q) -- (v);
+    \draw[retire] (p) -- (m) -- (q);
+    \draw[retire] (u) -- (v);
+    \draw[ajout] (p) -- (q);
+    \draw[ajout] (u) -- (m) -- (v);
+    \foreach \sommet in {p, q, u, v} {\node[ville] at (\sommet) {};}
+    \node[ville, fill=accent] at (m) {};
+  \end{tikzpicture}}}
+
+\newcommand{\figswap}{{\couleuraccent
+  \begin{tikzpicture}[scale=0.75]
+    \path[use as bounding box] (-0.2,-0.75) rectangle (2.2,1.95);
+    \coordinate (a) at (0,1.4);  \coordinate (b) at (2,1.4);
+    \coordinate (c) at (0,-0.2); \coordinate (d) at (2,-0.2);
+    \coordinate (m1) at (1,0.2); \coordinate (m2) at (1,1.0);
+    \draw[garde] (a) -- (c);
+    \draw[garde] (b) -- (d);
+    \draw[retire] (a) -- (m1) -- (b);
+    \draw[retire] (c) -- (m2) -- (d);
+    \draw[ajout] (a) -- (m2) -- (b);
+    \draw[ajout] (c) -- (m1) -- (d);
+    \foreach \sommet in {a, b, c, d} {\node[ville] at (\sommet) {};}
+    \foreach \sommet in {m1, m2} {\node[ville, fill=accent] at (\sommet) {};}
+  \end{tikzpicture}}}
+
+\newcommand{\legenderetire}{%
+  \tikz[baseline=-0.6ex]{\draw[retire] (0,0) -- (0.55,0);}}
+\newcommand{\legendeajout}{{\couleuraccent
+  \tikz[baseline=-0.6ex]{\draw[ajout] (0,0) -- (0.55,0);}}}
+
+% Interaction loop of the operator-selection environment.
+\newcommand{\figboucle}{%
+  \begin{tikzpicture}[font=\small,
+      bloc/.style={draw=black!50, rounded corners=3pt, align=center,
+        inner sep=5pt, minimum height=1.9cm},
+      lien/.style={draw=black!70, line width=0.8pt, -{Latex[length=2.2mm]}}]
+    \node[bloc, text width=2.6cm] (agent) at (0,0)
+      {\textbf{Agent}\\DQN ou PPO};
+    \node[bloc, text width=5.4cm] (env) at (6.6,0)
+      {\textbf{Environnement}\\évalue tous les coups de l'opérateur
+        choisi et applique le meilleur s'il raccourcit la tournée};
+    \draw[lien] (agent.north) to[bend left=18]
+      node[above] {action $a_t$ (un opérateur)} (env.north);
+    \draw[lien] (env.south) to[bend left=18]
+      node[below] {état suivant $s_{t+1}$ et récompense $r_t$} (agent.south);
+  \end{tikzpicture}}
 
 % Explicit breaks keep each noun phrase on one line; PDF metadata gets spaces.
 \title{Combiner l'apprentissage par renforcement\texorpdfstring{\\}{ }%
   et la recherche locale\texorpdfstring{\\}{ }%
   sur le problème du voyageur de commerce}
-\subtitle{Projet de recherche et d'expérimentation~--- Sujet~11}
+\subtitle{Sujet~11}
 \author{Mohamed El Amine Kherroubi \and Mounir Sofiane Mostefai \and Ouail Chabane}
 \institute{École Nationale Supérieure d'Informatique (ESI, ex-INI), 3CS-SIQ}
 \date{13~décembre 2026}
@@ -50,15 +150,439 @@
   \tableofcontents
 \end{frame}
 
+\section{Problématique}
+
+\begin{frame}{Améliorer une tournée pas à pas}
+  \begin{itemize}
+    \item \textbf{Voyageur de commerce (TSP)} : visiter $n$ villes une fois chacune, puis revenir au départ, en minimisant la longueur de la tournée.
+    \item \textbf{Recherche locale} : partir d'une tournée complète, puis la modifier par petits coups qui la raccourcissent.
+  \end{itemize}
+  \begin{columns}[T]
+    \begin{column}{0.28\textwidth}
+      \centering
+      \figdeuxopt\\
+      \textbf{\opdeuxopt}\\
+      {\small inverse un segment}
+    \end{column}
+    \begin{column}{0.28\textwidth}
+      \centering
+      \figrelocate\\
+      \textbf{\oprelocate}\\
+      {\small déplace une ville}
+    \end{column}
+    \begin{column}{0.28\textwidth}
+      \centering
+      \figswap\\
+      \textbf{\opswap}\\
+      {\small échange deux villes}
+    \end{column}
+  \end{columns}
+  \begin{center}
+    \footnotesize\legenderetire\ arête retirée \qquad \legendeajout\ arête ajoutée
+  \end{center}
+  \begin{itemize}
+    \item Un opérateur est appliqué à son \alert{meilleur coup} : on évalue tous ses coups possibles (son \emph{voisinage}) et on garde celui qui raccourcit le plus la tournée.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Question de recherche}
+  \begin{block}{Sujet 11}
+    \og Un agent qui choisit les opérations d'amélioration d'une tournée fait-il mieux qu'une recherche locale classique, à nombre d'itérations égal ?\fg{}
+  \end{block}
+  \medskip
+  Deux familles de méthodes d'apprentissage par renforcement (RL) en optimisation combinatoire~\cite{kwon2020pomo} :
+  \begin{itemize}
+    \item \textbf{construction} : le réseau construit une solution de zéro, par exemple~\cite{kool2019attention, kwon2020pomo} ;
+    \item \textbf{amélioration} : le réseau guide une recherche locale, par exemple~\cite{dacosta2020learning} sur le TSP et~\cite{lu2020learning} sur les tournées de véhicules (CVRP).
+  \end{itemize}
+  \medskip
+  Notre agent appartient à la seconde famille : à chaque itération, il choisit l'opérateur à appliquer. Lu et al.~\cite{lu2020learning} et Kallestad~\cite{kallestad2021developing} apprennent déjà à faire ce choix, sur des problèmes de tournées de véhicules et d'ordonnancement ; nous l'étudions sur le TSP.
+\end{frame}
+
+\begin{frame}{Hypothèses testables}
+  \textbf{Métrique principale} : écart à la tournée d'OR-Tools après 200 itérations ; plus il est faible, meilleure est la tournée.
+  \[
+    \text{écart} = 100 \times \frac{L_{200} - L_{\text{OR-Tools}}}{L_{\text{OR-Tools}}} \ (\%)
+  \]
+  \begin{itemize}
+    \item \textbf{H1} : l'agent (DQN ou PPO) obtient en moyenne un écart plus faible que la recherche locale \opdeuxopt{}.
+    \item \textbf{H2} : l'agent obtient en moyenne un écart plus faible qu'un choix d'opérateur au hasard.\\
+      {\small Disposer de trois opérateurs peut suffire à battre \opdeuxopt{} : H2 vérifie que le gain vient de l'apprentissage.}
+  \end{itemize}
+  \medskip
+  \textbf{Règle de décision}, fixée avant l'expérience : pour chaque taille $n \in \{20, 35, 50\}$, intervalle de confiance (IC) à 95\,\% de la différence moyenne d'écart (agent $-$ \opdeuxopt{} ou hasard), appariée par instance (bootstrap, 10\,000 tirages ; agent moyenné sur ses 5 graines). L'hypothèse est \alert{validée si tout l'IC est sous 0}.
+\end{frame}
+
+\section{Modélisation}
+
+\begin{frame}{Un épisode : 200 choix d'opérateur}
+  \begin{center}
+    \figboucle
+  \end{center}
+  \begin{itemize}
+    \item \textbf{Départ} : tournée du plus proche voisin, construite depuis la ville 0.
+    \item \textbf{Meilleur coup non améliorant} (gain $\le 10^{-9}$) : la tournée ne change pas, comme en recherche locale classique ; l'itération est tout de même consommée.
+    \item \textbf{Fin} : après exactement $T = 200$ itérations, pour toutes les méthodes.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{État, action et récompense}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{1.75cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    & \textbf{Choix} & \textbf{Raison} \\
+    \midrule
+    État & $L_t / L_0$ : longueur relative & Même échelle de 20 à 50 villes. \\
+    \addlinespace
+    (8 valeurs) & Pour chaque opérateur : dernier gain obtenu et gain des 10 dernières itérations, divisés par $L_0$ & Montre quels opérateurs améliorent encore ; Lu et al.~\cite{lu2020learning} et Kallestad~\cite{kallestad2021developing} mettent aussi les actions récentes et leurs effets dans l'état. \\
+    \addlinespace
+    & Budget restant $(T - t)/T$ ; la 200\textsuperscript{e} itération est un état terminal & Durée fixe : sans le temps restant, l'état n'est pas markovien~\cite{pardo2018time}. \\
+    \midrule
+    Action & \opdeuxopt{}, \oprelocate{} ou \opswap{}, appliqué à son meilleur coup & Le choix que le sujet demande d'apprendre. \\
+    \midrule
+    Récompense & $r_t = L_t - L_{t+1} \ge 0$, avec $\gamma = 1$ & $\sum_{t=0}^{199} r_t = L_0 - L_{200}$ : maximiser le retour revient à minimiser la longueur finale. Un facteur $\gamma = 1$ est possible car l'horizon est fini~\cite{pardo2018time}. \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+\section{Protocole expérimental}
+
+\begin{frame}{Une comparaison équitable}
+  \begin{itemize}
+    \item \alert{Un seul environnement} Gymnasium pour les cinq méthodes comparées : mêmes instances, même départ, même budget. Opérateurs en NumPy, testés contre une énumération exhaustive.
+    \item Villes tirées uniformément dans le carré $[0,1]^2$ ; trois jeux d'instances disjoints :
+  \end{itemize}
+  \begin{center}
+    \footnotesize
+    \begin{tabular}{@{}lll@{}}
+      \toprule
+      \textbf{Jeu} & \textbf{Instances} & \textbf{Rôle} \\
+      \midrule
+      Entraînement & nouvelles à chaque épisode, $n$ uniforme dans $\{20, \dots, 50\}$ & apprentissage \\
+      Validation & 30 : 10 par taille $n \in \{20, 35, 50\}$ & réglages, choix du modèle \\
+      Test & 300 : 100 par taille $n \in \{20, 35, 50\}$ & évaluation finale seulement \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item \textbf{Référence} : OR-Tools (\texttt{PATH\_CHEAPEST\_ARC}, puis recherche locale guidée, arrêt après 1\,000 solutions). Elle n'est pas garantie optimale : un écart négatif est possible.
+    \item \textbf{Graines fixées} pour les instances, les agents (101, 202, 303, 404, 505) et le bootstrap.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Méthodes comparées}
+  \begin{center}
+    \small
+    \begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X c@{}}
+      \toprule
+      \textbf{Méthode} & \textbf{Opérateur choisi à chaque itération} & \textbf{Graines} \\
+      \midrule
+      \opdeuxopt{} & toujours \opdeuxopt{} & --- \\
+      Aléatoire & tiré uniformément parmi les trois & 5 \\
+      VND & \opdeuxopt{} jusqu'à un échec, puis \oprelocate{}, puis \opswap{} ; retour à \opdeuxopt{} après chaque amélioration & --- \\
+      DQN & celui de plus grande valeur $Q$ estimée & 5 \\
+      PPO~\cite{schulman2017proximal} & le plus probable selon la politique apprise & 5 \\
+      \bottomrule
+    \end{tabularx}
+  \end{center}
+  \begin{itemize}
+    \item VND (\emph{Variable Neighborhood Descent}) : règle classique, sans apprentissage.
+    \item DQN et PPO : Stable-Baselines3, réseau MLP par défaut, 100\,000 pas par graine (500 épisodes), un seul cœur de CPU.
+    \item Validation tous les 10\,000 pas ; on garde le modèle de plus faible écart en validation.
+    \item PPO : coefficient d'entropie 0,01, choisi en validation ; avec 0, le pilote choisissait toujours \opdeuxopt{}.
+  \end{itemize}
+\end{frame}
+
+\section{Résultats}
+
+\begin{frame}{Écart final à OR-Tools sur les instances de test}
+  \begin{columns}[c]
+    \begin{column}{0.44\textwidth}
+      \centering
+      \small
+      \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        \textbf{Méthode} & $n = 20$ & $n = 35$ & $n = 50$ \\
+        \midrule
+        \opdeuxopt{} & 1,22 & 2,60 & 3,34 \\
+        Aléatoire & 0,95 & 2,50 & 2,94 \\
+        VND & \alert{0,63} & \alert{1,82} & \alert{2,67} \\
+        DQN & 0,68 & 1,90 & 2,70 \\
+        PPO & 1,07 & 2,83 & 3,11 \\
+        \bottomrule
+      \end{tabular}\\[4pt]
+      {\footnotesize Écart moyen (\%) après 200 itérations, 100~instances par taille. Aléatoire, DQN et PPO : moyenne des 5~graines par instance.\par}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \begin{itemize}
+        \item En moyenne, DQN fait mieux que \opdeuxopt{} et qu'Aléatoire aux trois tailles.
+        \item VND, une règle fixe, obtient le plus faible écart aux trois tailles.
+        \item En moyenne, PPO fait moins bien qu'Aléatoire aux trois tailles.
+        \item Pour situer : partant du plus proche voisin, toutes ces méthodes raccourcissent la tournée de 13,5 à 17,4\,\% en moyenne.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Tests des hypothèses}
+  \begin{center}
+    \footnotesize
+    \begin{tabular}{@{}l ccc@{}}
+      \toprule
+      \textbf{Comparaison} & $n = 20$ & $n = 35$ & $n = 50$ \\
+      \midrule
+      H1 : DQN $-$ \opdeuxopt{} & $-0{,}53$ [$-0{,}89$ ; $-0{,}25$] \verdictoui & $-0{,}70$ [$-0{,}99$ ; $-0{,}44$] \verdictoui & $-0{,}64$ [$-0{,}87$ ; $-0{,}43$] \verdictoui \\
+      H2 : DQN $-$ Aléatoire & $-0{,}27$ [$-0{,}52$ ; $-0{,}04$] \verdictoui & $-0{,}60$ [$-1{,}00$ ; $-0{,}23$] \verdictoui & $-0{,}24$ [$-0{,}58$ ; $+0{,}10$] \verdictnon \\
+      \midrule
+      H1 : PPO $-$ \opdeuxopt{} & $-0{,}14$ [$-0{,}42$ ; $+0{,}14$] \verdictnon & $+0{,}24$ [$-0{,}26$ ; $+0{,}73$] \verdictnon & $-0{,}23$ [$-0{,}61$ ; $+0{,}14$] \verdictnon \\
+      H2 : PPO $-$ Aléatoire & $+0{,}12$ [$-0{,}05$ ; $+0{,}31$] \verdictnon & $+0{,}34$ [$+0{,}03$ ; $+0{,}64$] \verdictnon & $+0{,}17$ [$-0{,}16$ ; $+0{,}48$] \verdictnon \\
+      \bottomrule
+    \end{tabular}\\[3pt]
+    Différence moyenne d'écart en points de pourcentage (pp) [IC à 95\,\%] ; négative, elle favorise l'agent. \verdictoui{} : IC entièrement sous 0.
+  \end{center}
+  \begin{itemize}
+    \item \textbf{DQN} : H1 validée aux trois tailles. Sur les 100 instances de chaque taille, DQN bat \opdeuxopt{} sur 31, 42 et 57, perd sur 2, 10 et 6, et fait jeu égal ailleurs.
+    \item \textbf{DQN} : H2 validée à 20 et 35 villes ; à 50 villes, l'IC contient 0 : pas de conclusion.
+    \item \textbf{PPO} : aucune hypothèse validée, et PPO est significativement moins bon que DQN aux trois tailles.
+  \end{itemize}
+  {\footnotesize Le hasard n'a été moyenné sur 5~graines qu'après une première évaluation sur le test. Avec un seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ; $+0{,}24$]).\par}
+\end{frame}
+
+\begin{frame}{Évolution de l'écart au fil des 200 itérations}
+  \begin{figure}
+    \includegraphics[width=\textwidth]{gap_by_iteration}
+    \caption{Écart moyen à OR-Tools (\%) à chaque itération, sur les instances de test (\texttt{random} : Aléatoire).}
+  \end{figure}
+  \begin{itemize}
+    \item En moyenne, \opdeuxopt{}, Aléatoire, VND et DQN obtiennent plus de 97\,\% de leur baisse de longueur dans les 20 premières itérations.
+    \item PPO reste longtemps sur un palier, puis baisse tard, vers les itérations 85--110 et 150--170.
+  \end{itemize}
+\end{frame}
+
+\section{Analyse}
+
+\begin{frame}{DQN retrouve l'ordre de VND}
+  \begin{figure}
+    \includegraphics[width=0.95\textwidth]{operator_choices}
+    \caption{Part de chaque opérateur parmi les choix, à chaque itération, itérations sans effet comprises (panneau de droite : extension avancée, présentée plus loin).}
+  \end{figure}
+  \begin{itemize}
+    \item Comme VND, DQN choisit d'abord \opdeuxopt{}, puis surtout \oprelocate{} (jusqu'à l'itération 110 environ). Coups appliqués : 81,5\,\% de \opdeuxopt{}, 17,9\,\% de \oprelocate{}, 0,7\,\% de \opswap{}.
+    \item VND reste meilleure que DQN à 20 et 35 villes (IC à 95\,\% au-dessus de 0) ; pas de différence significative à 50 villes.
+  \end{itemize}
+  \alert{DQN apprend une règle proche de VND, sans la dépasser.}
+\end{frame}
+
+\begin{frame}{PPO : un résultat qui dépend de la graine}
+  \begin{center}
+    \footnotesize
+    \begin{tabular}{@{}l rrr l@{}}
+      \toprule
+      \textbf{Graine PPO} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Coups appliqués (300 épisodes de test)} \\
+      \midrule
+      202 & 0,63 & 1,89 & 2,67 & 2\,274 \opdeuxopt{} et 210 \oprelocate{} \\
+      505 & 1,22 & 2,60 & 3,34 & 2\,222 \opdeuxopt{}, aucun autre \\
+      101 & 1,17 & 3,21 & 3,20 & 501 \opdeuxopt{} et 2\,858 \oprelocate{} \\
+      303 & 1,18 & 3,27 & 3,14 & 514 \opdeuxopt{} et 2\,834 \oprelocate{} \\
+      404 & 1,17 & 3,20 & 3,21 & 496 \opdeuxopt{} et 2\,864 \oprelocate{} \\
+      \midrule
+      DQN, 5 graines & 0,63--0,72 & 1,84--1,96 & 2,67--2,76 & \\
+      \bottomrule
+    \end{tabular}\\[3pt]
+    Écart final (\%) sur les instances de test.
+  \end{center}
+  \begin{itemize}
+    \item Une graine approche le niveau de VND ; une autre n'applique que \opdeuxopt{} et obtient exactement ses résultats ; trois s'appuient surtout sur \oprelocate{}.
+    \item Sur un palier, la tournée ne change plus : après 10 itérations sans gain, seul le budget restant $(T-t)/T$ varie dans l'état. Le passage tardif à \opdeuxopt{} ne peut donc venir que du temps restant.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Un optimum local atteint bien avant 200 itérations}
+  \begin{center}
+    \small
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      \textbf{Méthode} & $n = 20$ & $n = 35$ & $n = 50$ \\
+      \midrule
+      \opdeuxopt{} & 5 (13) & 9 (15) & 11 (19) \\
+      VND & 8 (17) & 12 (22) & 15 (25) \\
+      Aléatoire & 11 (33) & 16 (52) & 19 (51) \\
+      \bottomrule
+    \end{tabular}\\[3pt]
+    {\footnotesize Itération où tous les opérateurs de la méthode ont échoué sur la tournée courante, qui ne peut alors plus changer : médiane (maximum) sur les épisodes de test.\par}
+  \end{center}
+  \begin{itemize}
+    \item Pour ces trois méthodes, toutes les tournées sont figées au plus tard à l'itération 52.
+    \item Raison : chaque itération évalue tout un voisinage (170 à 2\,400 coups) et applique le meilleur.
+    \item Pour elles, la métrique compare donc l'optimum local atteint, pas la vitesse pour l'atteindre.
+    \item L'extension avancée du sujet change cela : une itération n'y évalue qu'\alert{un seul coup}.
+  \end{itemize}
+\end{frame}
+
+\section{Extension avancée}
+
+\begin{frame}{L'agent choisit l'opérateur et la position}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \textbf{Formulation}
+      \begin{itemize}\small
+        \item Action : (opérateur, $i$, $j$), soit 4\,850 actions ; un masque garde les coups valides pour $n$ (720 à 20 villes, 4\,800 à 50).
+        \item Une itération évalue \alert{un seul coup}, contre 170 à 2\,400 dans la suite principale.
+        \item Un coup n'est appliqué que s'il raccourcit la tournée ; rejeté, il reste masqué tant que la tournée ne change pas.
+        \item État (253 valeurs) : pour chacune des 50 positions de la tournée (complétée si $n < 50$), coordonnées de la ville, longueurs de ses deux arêtes et indicateur de validité ; plus $L_t/L_0$, $L^\star_t/L_0$ (meilleure longueur) et $(T-t)/T$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{Politique} (MaskablePPO, 5 graines)
+      \begin{itemize}\small
+        \item Un score par opérateur $o$ et par paire de positions $(i, j)$ :
+          \[ \ell_o(i, j) = \frac{q_o(h_i)^\top k_o(h_j)}{\sqrt{16}} + b_o + w_o\, d_{ij} \]
+          où $h_i$ encode la position $i$, $q_o$ et $k_o$ sont des projections affines de dimension 16, et $d_{ij}$ est la distance entre les deux villes.
+        \item da Costa et al.~\cite{dacosta2020learning} apprennent à choisir des coups \opdeuxopt{} ; nous étendons l'idée aux trois opérateurs.
+        \item Pilote en validation (50\,000 pas) : un MLP standard fait 17,8\,\%, pire que le hasard (13,5\,\%) ; cette politique fait 5,4\,\%.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \medskip
+  {\small Contrôle : \positionalea{}, un coup valide tiré au hasard (5 graines). Suite séparée : un seul coup évalué par itération, contre un voisinage entier dans la suite principale.\par}
+\end{frame}
+
+\begin{frame}{\positionppo{} bat nettement le hasard}
+  \begin{center}
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      & $n = 20$ & $n = 35$ & $n = 50$ \\
+      \midrule
+      \positionalea{} (écart, \%) & 7,98 & 18,30 & 20,34 \\
+      \positionppo{} (écart, \%) & 1,69 & 4,61 & 7,00 \\
+      Différence (pp) [IC à 95\,\%] & $-6{,}29$ [$-7{,}22$ ; $-5{,}39$] \verdictoui & $-13{,}68$ [$-15{,}19$ ; $-12{,}30$] \verdictoui & $-13{,}34$ [$-14{,}35$ ; $-12{,}32$] \verdictoui \\
+      Instances gagnées & 95 / 100 & 98 / 100 & 100 / 100 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{figure}
+    \includegraphics[width=0.72\textwidth]{position_gap_by_iteration}
+    \caption{Écart moyen à OR-Tools (\%) à chaque itération (\texttt{position\_random} : \positionalea{}).}
+  \end{figure}
+  {\small Ici, le budget compte : l'écart de \positionppo{} baisse encore à la fin des 200 itérations.\par}
+\end{frame}
+
+\begin{frame}{Coût de calcul}
+  \begin{center}
+    \footnotesize
+    \begin{tabular}{@{}l rr rr r@{}}
+      \toprule
+      & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
+      \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+      \textbf{Méthode} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{par graine (s)} \\
+      \midrule
+      \opdeuxopt{} & 34\,000 & 235\,000 & 13,9 & 18,3 & --- \\
+      Aléatoire & 47\,942 & 319\,884 & 29,2 & 58,2 & --- \\
+      VND & 38\,114 & 246\,736 & 27,2 & 53,6 & --- \\
+      DQN & 50\,526 & 348\,272 & 35,4 & 52,2 & 73\textsuperscript{*} \\
+      PPO & 49\,447 & 331\,706 & 48,1 & 62,6 & 67 + 20 \\
+      \midrule
+      \positionalea{} & 200 & 200 & 14,0 & 12,8 & --- \\
+      \positionppo{} & 200 & 200 & 141,7 & 133,8 & 414 + 21 \\
+      \bottomrule
+    \end{tabular}\\[3pt]
+    Sur les instances de test : coups en moyenne, temps en médiane (un cœur de CPU). Entraînement : moyenne des 5~graines, apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.
+  \end{center}
+  \begin{itemize}
+    \item \positionppo{} évalue 170 à 1\,175 fois moins de coups que \opdeuxopt{}, mais son réseau le rend 7 à 10 fois plus lent que \opdeuxopt{} par épisode (\positionalea{}, sans réseau : 12 à 14\,ms).
+    \item DQN et PPO prennent 2,5 à 3,5 fois le temps de \opdeuxopt{}, et Aléatoire, sans réseau, déjà 2,1 à 3,2 fois : une grande part du surcoût vient des opérateurs \oprelocate{} et \opswap{}, plus lents en moyenne que \opdeuxopt{}.
+  \end{itemize}
+\end{frame}
+
+\section{Limites et conclusion}
+
+\begin{frame}{Limites}
+  \begin{itemize}
+    \item \textbf{Instances} : points uniformes dans $[0,1]^2$, $n \le 50$, un seul départ (plus proche voisin). La généralisation à d'autres instances (TSPLIB, villes groupées, $n > 50$) n'est pas testée.
+    \item \textbf{Pas de perturbation} : sans coup dégradant, les méthodes à voisinage complet restent au premier optimum local atteint ; pour \opdeuxopt{}, VND et Aléatoire, les itérations 53 à 200 sont sans effet.
+    \item \textbf{Référence heuristique} : OR-Tools, arrêté après 1\,000 solutions, n'est pas garanti optimal ; certains écarts sont négatifs (jusqu'à $-2{,}8$\,\% à 50 villes).
+    \item \textbf{Budget d'entraînement} : 100\,000 pas par graine, pour tenir sur un ordinateur portable ; l'instabilité de PPO n'est établie qu'à ce budget.
+    \item \textbf{Temps mesurés} : ils dépendent de la machine ; pour DQN, la durée d'entraînement inclut la validation.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item \textbf{Oui pour DQN} : à 200 itérations, DQN fait mieux que la recherche locale \opdeuxopt{} aux trois tailles (H1), et mieux que le hasard (moyenné sur 5~graines) à 20 et 35 villes (H2).
+    \item \textbf{Mais une règle simple fait au moins aussi bien} : DQN retrouve l'ordre de VND (\opdeuxopt{}, puis \oprelocate{}), et VND, sans entraînement, est meilleure à 20 et 35 villes (pas de différence significative à 50).
+    \item \textbf{PPO n'est pas fiable à ce budget} : son résultat dépend de la graine, et il ne valide aucune hypothèse.
+    \item \textbf{Choisir aussi la position} : \positionppo{} bat nettement le hasard ($-6{,}3$ à $-13{,}7$\,pp) avec un seul coup évalué par itération, mais reste derrière \opdeuxopt{} à toutes les tailles (1,69\,\% contre 1,22\,\% à 20 villes).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Avec plus de temps}
+  \begin{itemize}
+    \item \textbf{Ajouter une perturbation} (par exemple \emph{double-bridge}) après plusieurs itérations sans gain, comme Lu et al.~\cite{lu2020learning}, pour que le budget de 200 itérations serve.
+    \item \textbf{Signaler les échecs dans l'état} : un indicateur par opérateur, \og vient d'échouer sur la tournée courante\fg{}, pour aider l'agent à éviter les itérations sans effet. Kallestad~\cite{kallestad2021developing} utilise un indicateur proche.
+    \item \textbf{Stabiliser PPO} : plus de pas d'entraînement, coefficient d'entropie décroissant, ou pré-entraînement par imitation de VND.
+    \item \textbf{Renforcer \positionppo{}} : un encodeur à attention~\cite{kool2019attention} à la place de la moyenne globale, et un entraînement plus long.
+    \item \textbf{Tester la généralisation} : instances TSPLIB, villes groupées, $n > 50$.
+  \end{itemize}
+\end{frame}
+
 \begin{frame}[standout]
   Merci ! Questions ?
 \end{frame}
 
 \appendix
 
+\begin{frame}{Annexe : hyperparamètres des agents}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}l *{3}{>{\raggedright\arraybackslash}X}@{}}
+    \toprule
+    & \textbf{DQN} & \textbf{PPO} & \textbf{\positionppo{}} \\
+    \midrule
+    Implémentation & SB3 \texttt{DQN}, MLP par défaut & SB3 \texttt{PPO}, MLP par défaut & sb3-contrib \texttt{MaskablePPO}, politique par paires \\
+    Pas d'entraînement & 100\,000 & 100\,000 & 100\,000 \\
+    Facteur $\gamma$ & 1 & 1 & 1 \\
+    Taux d'apprentissage & $10^{-4}$ & $3 \times 10^{-4}$ & $3 \times 10^{-4}$ \\
+    Taille de lot & 32 & 100 & 100 \\
+    Validation & tous les 10\,000 pas & tous les 10\,000 pas & tous les 20\,000 pas \\
+    Autres & tampon de $10^{6}$ transitions ; apprentissage à partir de 100 pas ; réseau cible mis à jour tous les 10\,000 pas ; $\varepsilon$ final de 0,05, atteint après 10\,\% des pas & 2\,000 pas par mise à jour ; 10 époques ; $\lambda_{\text{GAE}} = 0{,}95$ ; écrêtage à 0,2 ; entropie 0,01 ; coefficient de la valeur 0,5 ; norme du gradient écrêtée à 0,5 & comme PPO ; $n_{\max} = 50$ ; encodages de dimension 32 ; projections de dimension 16 \\
+    \bottomrule
+  \end{tabularx}
+  \medskip
+  Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py} et \texttt{tsp\_rl/position\_policy.py}.
+\end{frame}
+
+\begin{frame}{Annexe : résultats par graine}
+  \begin{center}
+    \scriptsize
+    \begin{tabular}{@{}llrrrrrr@{}}
+      \toprule
+      \textbf{Agent} & \textbf{Graine} & \textbf{Pas retenu} & \textbf{Validation} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Entraînement (s)} \\
+      \midrule
+      DQN & 101 & 90\,000 & 2,27 & 0,70 & 1,90 & 2,76 & 62,8\textsuperscript{*} \\
+      & 202 & 20\,000 & 2,29 & 0,69 & 1,87 & 2,67 & 76,4\textsuperscript{*} \\
+      & 303 & 50\,000 & 2,28 & 0,68 & 1,84 & 2,69 & 72,3\textsuperscript{*} \\
+      & 404 & 30\,000 & 2,28 & 0,63 & 1,92 & 2,70 & 76,2\textsuperscript{*} \\
+      & 505 & 50\,000 & 2,27 & 0,72 & 1,96 & 2,70 & 75,8\textsuperscript{*} \\
+      \midrule
+      PPO & 101 & 30\,000 & 2,33 & 1,17 & 3,21 & 3,20 & 91,5 + 24,4 \\
+      & 202 & 100\,000 & 2,28 & 0,63 & 1,89 & 2,67 & 64,0 + 18,4 \\
+      & 303 & 20\,000 & 2,33 & 1,18 & 3,27 & 3,14 & 61,6 + 16,7 \\
+      & 404 & 80\,000 & 2,33 & 1,17 & 3,20 & 3,21 & 59,5 + 20,1 \\
+      & 505 & 40\,000 & 2,87 & 1,22 & 2,60 & 3,34 & 56,8 + 19,4 \\
+      \midrule
+      \positionppo{} & 101 & 80\,000 & 4,34 & 1,94 & 5,38 & 7,70 & 500,6 + 22,0 \\
+      & 202 & 80\,000 & 4,84 & 2,05 & 4,41 & 7,42 & 404,1 + 21,3 \\
+      & 303 & 100\,000 & 4,17 & 1,76 & 4,56 & 6,22 & 384,2 + 20,9 \\
+      & 404 & 60\,000 & 4,52 & 1,51 & 4,72 & 6,98 & 383,8 + 20,9 \\
+      & 505 & 80\,000 & 4,48 & 1,22 & 4,01 & 6,66 & 399,2 + 22,2 \\
+      \bottomrule
+    \end{tabular}\\[3pt]
+    Écarts en \%. Pas retenu : point de sauvegarde de plus faible écart en validation. Entraînement : apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.
+  \end{center}
+\end{frame}
+
 \begin{frame}[allowframebreaks]{Références}
-  % Lists every reference of the report until the slides cite them with \cite.
-  \nocite{*}
   \bibliographystyle{plain-fr}
   \bibliography{references}
 \end{frame}
