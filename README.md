@@ -22,8 +22,9 @@ Complete implementation of the TSP operator-selection study and extensions in
 The full 7-part French report (LaTeX + compiled PDF) covering baselines, 5-seed
 Random, DQN, PPO, and Position-PPO is in [report/rapport.pdf](report/rapport.pdf)
 ([report/rapport.tex](report/rapport.tex)), alongside the earlier English draft in
-[report/report.md](report/report.md). Section 3 (team week plan and roles) is
-intentionally left empty to be filled in by the team.
+[report/report.md](report/report.md). Section 3 of the French report records
+the 7-day team plan and equal role split across Mostefai Mounir Sofiane,
+Kherroubi Amine, and Chabane Ouail.
 
 ## Setup
 
@@ -173,10 +174,10 @@ position-selection suite separate from operator-selection hypothesis tests.
   candidate `(op, i, j)` pairs via node-pair projections plus `cdist` edge
   distances (achieving `4.342%` on seed-101 validation vs. `17.803%` for flat
   `MlpPolicy`).
-- **Report & organization:** French LaTeX/PDF report in
+- **Report & organization:** French academic LaTeX/PDF report in
   [report/rapport.pdf](report/rapport.pdf) ([report/rapport.tex](report/rapport.tex))
-  and English Markdown in [report/report.md](report/report.md), with Section 3
-  left empty for the team's week plan and roles.
+  with the 7-day plan and equal 3-member role division in Section 3 (earlier
+  English Markdown draft in [report/report.md](report/report.md)).
 
 ## Pilot observations (validation only)
 
