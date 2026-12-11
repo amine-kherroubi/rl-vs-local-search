@@ -1,0 +1,723 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=2.15cm,headheight=15pt]{geometry}
+\usepackage{fontspec}
+\setmainfont[SmallCapsFont={Latin Modern Roman Caps}]{Latin Modern Roman}
+\setsansfont{Latin Modern Sans}
+\setmonofont[Scale=0.92]{Latin Modern Mono}
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage[section]{placeins}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\hypersetup{
+  pdftitle={Combiner l'apprentissage par renforcement et la recherche locale sur le problème du voyageur de commerce},
+  pdfsubject={Rapport académique -- Sujet 11}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\itshape Sujet 11 --- Apprentissage par renforcement et recherche locale sur le TSP}
+\fancyhead[R]{\footnotesize\itshape Rapport de projet}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{labelfont=bf,font=small,skip=6pt}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0.35em}
+\emergencystretch=3em
+
+\newcommand{\file}[1]{\textnormal{\texttt{\detokenize{#1}}}}
+\newcommand{\code}[1]{\textnormal{\texttt{\detokenize{#1}}}}
+
+\begin{document}
+
+% ============================================================================
+% PAGE DE GARDE ACADÉMIQUE
+% ============================================================================
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+
+\vspace*{0.8cm}
+{\scshape\large Projet de recherche et d'expérimentation --- Sujet 11\par}
+\vspace{1.2cm}
+
+\rule{\linewidth}{0.8pt}\\[0.55cm]
+{\LARGE\bfseries Combiner l'apprentissage par renforcement\\et la recherche locale sur le problème\\du voyageur de commerce\par}
+\vspace{0.35cm}
+{\large\itshape Étude comparative de DQN, PPO, recherche locale classique (2-opt, VND)\\et sélection neuronale de positions face à Google OR-Tools\par}
+\vspace{0.3cm}
+\rule{\linewidth}{0.8pt}
+
+\vspace{1.1cm}
+{\normalsize\itshape Auteurs : [À compléter par l'équipe]\par}
+\vspace{1.2cm}
+
+\begin{minipage}{0.92\linewidth}
+\small
+\begin{center}
+\textbf{Résumé}
+\end{center}
+\vspace{0.2cm}
+\setlength{\parindent}{1.2em}
+Ce rapport étudie si un agent d'apprentissage par renforcement (RL) sélectionnant à chaque étape un opérateur d'amélioration de tournée peut surpasser une recherche locale classique sur le problème du voyageur de commerce euclidien (TSP), à budget strictement égal de $T = 200$ itérations. L'ensemble des méthodes est évalué dans un environnement Gymnasium unifié, à partir d'instances identiques dans $[0,1]^2$ ($n \in \{20, 35, 50\}$) et d'une même tournée initiale du plus proche voisin, avec l'écart relatif en pourcentage à Google OR-Tools comme métrique principale.
+
+Sur $300$ instances tenues à l'écart et $5$ graines indépendantes, un agent DQN valide l'hypothèse de supériorité face à la recherche locale \code{2opt} aux trois tailles ($-0{,}534$, $-0{,}700$ et $-0{,}642$ points de pourcentage, intervalles bootstrap à $95\,\%$ strictement négatifs) et dépasse la sélection aléatoire uniforme à $20$ et $35$ villes ($-0{,}268$ et $-0{,}600$\,pp). L'analyse des coups effectivement appliqués montre que DQN retrouve une politique quasi-VND ($81{,}5\,\%$ de \code{2opt} et $17{,}9\,\%$ de \code{relocate}), tout en restant légèrement derrière l'heuristique déterministe \code{vnd}. À budget égal ($100\,000$ pas sur CPU), PPO échoue en moyenne par verrouillage prématuré sur quatre graines sur cinq. Enfin, dans une suite expérimentale séparée où l'agent choisit également les indices $(i, j)$ pour n'évaluer qu'un seul coup candidat par itération, \code{MaskablePPO} muni d'une politique bilinéaire pair-à-pair réduit l'écart de $6{,}29$ à $13{,}68$\,pp par rapport au hasard unitaire et approche la qualité de \code{2opt} à $20$ villes avec $170\times$ moins d'évaluations.
+\end{minipage}
+
+\vfill
+
+\begin{tabularx}{\linewidth}{@{}p{4.8cm} X@{}}
+\toprule
+\textbf{Environnement matériel} & Ordinateur portable CPU uniquement (PyTorch CPU, 1 thread) \\
+\textbf{Solveur de référence} & Google OR-Tools (\code{PATH_CHEAPEST_ARC} + \code{GUIDED_LOCAL_SEARCH}) \\
+\textbf{Protocole d'évaluation} & $100$ instances de test par taille ($n \in \{20, 35, 50\}$), $T = 200$ pas \\
+\textbf{Dépôt et reproductibilité} & \file{configs/experiment.toml}, \file{scripts/make_report_assets.py} \\
+\bottomrule
+\end{tabularx}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+% SECTION 1 : PROBLÉMATIQUE ET HYPOTHÈSES TESTABLES
+% ============================================================================
+\section{Problématique et hypothèses testables}
+
+\subsection{Contexte et question de recherche}
+
+Une large part de la littérature récente en apprentissage par renforcement (RL) appliqué au problème du voyageur de commerce (\textit{Traveling Salesman Problem}, TSP) aborde la résolution de manière constructive, en générant une tournée ville par ville à partir de zéro. L'optimisation combinatoire classique privilégie toutefois fréquemment les méthodes d'amélioration itérative par recherche locale : partant d'une solution initiale réalisable, ces algorithmes explorent le voisinage courant à l'aide d'opérateurs élémentaires — inversion d'un segment (\code{2opt}), déplacement d'une ville (\code{relocate}) ou échange de deux villes (\code{swap}) — afin de réduire progressivement la longueur du cycle.
+
+Le sujet étudié (\textit{Sujet~11}) formule la question de recherche suivante : \emph{un agent qui choisit les opérations d'amélioration d'une tournée fait-il mieux qu'une recherche locale classique, à nombre d'itérations égal ?} Pour isoler rigoureusement la contribution de la politique apprise de tout artefact d'implémentation, toutes les méthodes de sélection d'opérateur partagent exactement le même environnement Gymnasium (\code{TSPEnv}), les mêmes instances euclidiennes dans $[0,1]^2$, la même tournée initiale construite par l'heuristique du plus proche voisin depuis la ville~$0$, et un budget identique de $T = 200$ itérations.
+
+\subsection{Métrique principale et statut de la référence OR-Tools}
+
+La métrique principale retenue est l'écart relatif en pourcentage à l'issue des $200$ itérations par rapport à la longueur produite par Google OR-Tools :
+\begin{equation}
+\text{Écart}(\%) = 100 \times \frac{L_{\text{méthode}} - L_{\text{OR-Tools}}}{L_{\text{OR-Tools}}},
+\end{equation}
+où les longueurs $L_{\text{méthode}}$ et $L_{\text{OR-Tools}}$ sont mesurées en précision flottante euclidienne exacte. Plus cet écart est bas, meilleure est la tournée obtenue. Google OR-Tools (configuré avec recherche locale guidée sous limite fixe de solutions) fournit une référence heuristique exigeante et non un optimum global certifié par programmation linéaire en nombres entiers ; des écarts strictement négatifs surviennent légitimement lorsqu'une méthode améliore la solution d'OR-Tools et sont intégralement conservés.
+
+Conformément au cahier des charges, deux métriques secondaires complètent l'évaluation : d'une part l'évolution de la longueur de la tournée (ainsi que de l'écart à OR-Tools) au fil des $200$ itérations, et d'autre part le temps de calcul à l'utilisation (médiane par épisode d'inférence) accompagné du nombre moyen de coups candidats évalués. Les temps d'entraînement des agents RL sont mesurés et rapportés séparément.
+
+\subsection{Reformulation sous forme d'hypothèses testables}
+
+Confronter directement un agent RL à la seule heuristique \code{2opt} ne permettrait pas d'attribuer un éventuel gain à l'apprentissage : disposer de trois opérateurs (\code{2opt}, \code{relocate}, \code{swap}) procure déjà un avantage structurel par rapport à un voisinage unique. Nous distinguons donc deux suites expérimentales et deux niveaux de contrôle.
+
+Pour chaque taille de test $n \in \{20, 35, 50\}$ ($100$ instances tenues à l'écart par taille), les scores des agents entraînés sur $5$ graines (\code{101, 202, 303, 404, 505}) sont moyennés par instance sur les $5$ graines (de même pour le contrôle aléatoire multi-graines). Nous estimons un intervalle de confiance à $95\,\%$ par \textit{bootstrap} percentile apparié ($10\,000$ tirages avec remise, graine fixe \code{61001}) sur les différences par instance $\Delta_i = \text{Écart}_{\text{agent}}(i) - \text{Écart}_{\text{référence}}(i)$. Selon la règle de décision pré-spécifiée, une hypothèse est déclarée \emph{validée} à la taille $n$ si et seulement si l'intégralité de l'intervalle de confiance à $95\,\%$ de $\Delta$ est strictement inférieure à zéro ($\text{IC}_{95\%} < 0$).
+
+Dans la \textbf{suite de sélection d'opérateur} (où chaque étape réalise un balayage complet du voisinage choisi), nous testons :
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{H1 (vs recherche locale classique) :} chaque agent (\textbf{H1-DQN}, \textbf{H1-PPO}) atteint un écart final moyen inférieur à la recherche locale \code{2opt} en meilleure amélioration.
+  \item \textbf{H2 (vs contrôle aléatoire sur 3 opérateurs) :} chaque agent (\textbf{H2-DQN}, \textbf{H2-PPO}) atteint un écart final moyen inférieur à une sélection uniforme aléatoire sur $\{\code{2opt}, \code{relocate}, \code{swap}\}$ (évaluée sur $5$ graines), vérifiant ainsi l'apport propre de la politique apprise.
+  \item \textbf{Comparaisons exploratoires :} confrontation des agents RL à la descente à voisinage variable déterministe (\textbf{VND}) ainsi que de \textbf{PPO face à DQN}.
+\end{itemize}
+
+Dans l'\textbf{extension avancée de sélection de positions}, l'agent choisit conjointement l'opérateur et les indices $(i, j)$, n'évaluant qu'\textbf{un seul mouvement candidat} par itération au lieu de parcourir un voisinage complet en $\mathcal{O}(n^2)$. Afin de préserver l'équité méthodologique face à une différence de deux à trois ordres de grandeur sur l'effort de recherche par pas, cette extension est évaluée dans une suite distincte :
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{H\_pos :} sur les mêmes instances de test ($n \in \{20, 35, 50\}$), l'agent \code{Position-PPO} (\code{MaskablePPO}, $5$ graines) obtient après $200$ coups unitaires un écart final moyen strictement inférieur au contrôle aléatoire unitaire valide (\code{position_random}, $5$ graines), selon la même règle bootstrap appariée à $95\,\%$.
+\end{itemize}
+
+% ============================================================================
+% SECTION 2 : MODÉLISATION
+% ============================================================================
+\section{Modélisation : état, action, récompense et justifications}
+
+\subsection{Formulation du TSP et opérateurs de voisinage}
+
+Une instance euclidienne de taille $n$ est constituée de $n$ sommets $p_0, \dots, p_{n-1} \in [0,1]^2$ munis de la matrice symétrique des distances $D_{u,v} = \|p_u - p_v\|_2$. Une tournée est une permutation $\pi = (\pi_0, \dots, \pi_{n-1})$ de longueur :
+\begin{equation}
+L(\pi) = \sum_{k=0}^{n-1} D_{\pi_k,\, \pi_{(k+1)\bmod n}}.
+\end{equation}
+Chaque épisode démarre de manière déterministe par la tournée du plus proche voisin construite à partir de la ville~$0$ (avec bris d'égalité en faveur du plus petit indice de ville).
+
+Les trois opérateurs de voisinage sont implémentés de manière vectorisée en NumPy (dans \file{tsp_rl/operators.py}) et calculent le gain exact $\Delta L = L(\pi) - L(\pi')$ en $\mathcal{O}(1)$ par candidat (avec comptabilisation exacte des arêtes partagées lors des échanges adjacents dans \code{swap}) :
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{\code{2opt} $(i, j)$} avec $0 \le i < j < n$, $j \ge i+2$ et $(i,j) \neq (0, n-1)$ : inverse le segment $\pi_{i+1 \dots j}$. Le voisinage compte exactement $\frac{n(n-3)}{2}$ coups valides ($170$ à $n=20$, $560$ à $n=35$, $1\,175$ à $n=50$).
+  \item \textbf{\code{relocate} $(i, j)$} avec $j \notin \{i, (i-1) \bmod n\}$ : extrait la ville $\pi_i$ et la réinsère immédiatement après $\pi_j$. Le voisinage compte $n(n-2)$ coups ($360$, $1\,155$ et $2\,400$ candidats).
+  \item \textbf{\code{swap} $(i, j)$} avec $0 \le i < j < n$ : permute $\pi_i$ et $\pi_j$. Le voisinage compte $\frac{n(n-1)}{2}$ coups ($190$, $595$ et $1\,225$ candidats).
+\end{enumerate}
+Lors d'un balayage complet (\code{best_move}), le premier candidat atteignant le gain maximal dans l'ordre canonique des indices est retenu, avec une tolérance d'égalité $\varepsilon_{\text{tie}} = 10^{-12}$ maintenue distincte du seuil d'amélioration $\varepsilon_{\text{imp}} = 10^{-9}$ pour éviter qu'un coup quasi-nul ne masque une amélioration valide. L'ensemble des opérateurs est validé par tests unitaires contre une énumération brute.
+
+\subsection{MDP principal : sélection d'opérateur (\code{TSPEnv})}
+
+L'environnement partagé \code{TSPEnv} (\file{tsp_rl/environment.py}) modélise un processus de décision markovien à horizon fini $T = 200$ :
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{État ($s_t \in \mathbb{R}^8$) :}
+  \begin{equation}
+  \begin{aligned}
+  s_t = \Big[\,
+    &\frac{L_t}{L_0},\;\;
+    \frac{g^{\text{last}}_t(\text{2opt})}{L_0},\;\;
+    \frac{g^{\text{last}}_t(\text{relocate})}{L_0},\;\;
+    \frac{g^{\text{last}}_t(\text{swap})}{L_0}, \\
+    &\frac{g^{(10)}_t(\text{2opt})}{L_0},\;\;
+    \frac{g^{(10)}_t(\text{relocate})}{L_0},\;\;
+    \frac{g^{(10)}_t(\text{swap})}{L_0},\;\;
+    \frac{T - t}{T}
+  \,\Big],
+  \end{aligned}
+  \end{equation}
+  où $L_0$ désigne la longueur initiale du plus proche voisin, $g^{\text{last}}_t(o)$ le gain obtenu lors du dernier appel à l'opérateur $o$, $g^{(10)}_t(o)$ la somme des gains apportés par $o$ au cours des $10$ dernières itérations, et $(T-t)/T$ la fraction du budget restant.
+  \item \textbf{Action ($a_t \in \{0, 1, 2\}$) :} choix discret de l'opérateur (\code{2opt}, \code{relocate} ou \code{swap}). Son meilleur mouvement est appliqué uniquement si $\Delta L > 10^{-9}$ ; à défaut, le pas constitue un \textit{no-op} qui laisse la tournée inchangée, attribue une récompense nulle et consomme une itération.
+  \item \textbf{Récompense et horizon :} $r_t = L_t - L_{t+1} \ge 0$, avec $\gamma = 1{,}0$ et terminaison stricte \code{terminated=True, truncated=False} à l'étape $t = 200$.
+\end{itemize}
+
+Ces choix répondent à quatre contraintes théoriques et pratiques. Premièrement, la normalisation par $L_0$ rend les grandeurs d'état sans dimension entre des tournées de $20$ villes ($L_0 \approx 4{,}5$) et de $50$ villes ($L_0 \approx 7{,}0$). Deuxièmement, l'historique des gains récents sur $1$ et $10$ pas — inspiré des sélecteurs d'opérateurs de Lu et al. (2020) sur CVRP et de Kallestad (2021) sur les hyperheuristiques — informe l'agent sur la saturation ou la productivité résiduelle de chaque voisinage sans nécessiter de représentation explicite du graphe. Troisièmement, l'inclusion du temps restant et le signalement \code{terminated=True} (sans enveloppe \code{TimeLimit}) découlent de l'analyse de Pardo et al. (\textit{Time Limits in Reinforcement Learning}) : à budget fixe, la contrainte temporelle appartient à la dynamique de l'environnement, et fixer $\gamma = 1{,}0$ assure la propriété télescopique exacte $\sum_{t=0}^{199} r_t = L_0 - L_{200}$, alignant exactement la fonction objectif du RL sur la minimisation de la longueur finale. Quatrièmement, rejeter les coups non-améliorants place agents RL et recherche locale classique sur une transition monotone identique.
+
+\subsection{Extension avancée : sélection conjointe d'opérateur et de position (\code{PositionTSPEnv})}
+
+L'état de dimension~$8$ de \code{TSPEnv} ne fournit ni géométrie des sommets ni ordre de parcours. Pour permettre à l'agent de désigner directement les positions $(i, j)$, \file{tsp_rl/position_env.py} et \file{tsp_rl/position_policy.py} définissent un MDP adapté aux tailles $n \in [20, 50]$ complétées par remplissage (\textit{padding}) jusqu'à $n_{\max} = 50$ :
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{État ($5 \times 50 + 3 = 253$ composantes) :} chaque emplacement $k \in \{0, \dots, 49\}$ de la tournée ordonnée est représenté par :
+  \begin{equation}
+  \phi_k = \big[x_{\pi_k},\; y_{\pi_k},\; D_{\pi_{(k-1)\bmod n},\, \pi_k},\; D_{\pi_k,\, \pi_{(k+1)\bmod n}},\; \mathbf{1}_{\{k < n\}}\big]
+  \end{equation}
+  (nul pour $k \ge n$), complété par les scalaires globaux $[L_t / L_0,\; L^*_t / L_0,\; (T-t)/T]$, où $L^*_t$ est la meilleure longueur atteinte jusqu'au pas $t$.
+  \item \textbf{Action ($4\,850$ paires canoniques masquées) :} l'espace discret indexe tous les triplets $(o, i, j)$ jusqu'à $n_{\max} = 50$ ($1\,175$ \code{2opt}, $2\,450$ \code{relocate}, $1\,225$ \code{swap}). Le masque \code{action_masks()} filtre exclusivement les coups structurellement invalides pour la taille active $n$ ($720$ à $n=20$, $2\,310$ à $n=35$, $4\,800$ à $n=50$) ainsi que les coups déjà testés et rejetés sur la \emph{tournée courante inchangée} (la mémoire d'échecs est vidée dès qu'une modification survient). Les coups non-améliorants ne sont jamais masqués préalablement, ce qui obligerait à évaluer tout le voisinage et briserait la contrainte d'un seul candidat évalué par itération.
+  \item \textbf{Acceptation et récompense :} seuls les mouvements réduisant la tournée de plus de $10^{-9}$ sont appliqués (\code{accept_non_improving = false}), avec $r_t = L^*_t - L^*_{t+1}$ et $\gamma = 1{,}0$.
+  \item \textbf{Politique neuronale \code{PairwisePositionPolicy} :} inspirée du schéma de sélection 2-opt de da Costa et al. (2020), l'architecture évite une couche de sortie linéaire indépendante à $4\,850$ poids. Chaque nœud $\phi_k$ concaténé aux variables globales est encodé puis raffiné avec le vecteur moyen des nœuds valides pour produire des représentations $h_k \in \mathbb{R}^{32}$. Le logit de chaque action $(o, i, j)$ est obtenu par projection bilinéaire requête/clé propre à l'opérateur $o$ et distance euclidienne directe :
+  \begin{equation}
+  \ell_o(i, j) = \frac{(W^Q_o h_i)^\top (W^K_o h_j)}{\sqrt{d_{\text{pair}}}} + b_o + w_o^{\text{dist}} \, \|p_{\pi_i} - p_{\pi_j}\|_2, \quad d_{\text{pair}} = 16.
+  \end{equation}
+\end{itemize}
+
+Deux expériences pilotes sur les $30$ instances de validation ont validé cette modélisation en amont des tests finaux. D'une part, autoriser les coups dégradants dégrade fortement \code{position_random} sur validation (de $13{,}477\,\%$ avec masquage des répétitions et $13{,}878\,\%$ sans masquage, jusqu'à $17{,}837\,\%$), les mouvements aléatoires détruisant immédiatement la structure du plus proche voisin. D'autre part, à $50\,000$ pas sur la graine~\code{101}, un \code{MaskablePPO} muni d'un \code{MlpPolicy} plat obtient $17{,}803\,\%$ ($137{,}0$\,s), échouant face au hasard unitaire ($13{,}477\,\%$), alors que \code{PairwisePositionPolicy} atteint $5{,}407\,\%$ ($218{,}9$\,s), puis $4{,}342\,\%$ à $80\,000$ pas sur l'entraînement complet.
+
+% ============================================================================
+% SECTION 3 : ORGANISATION (LAISSÉE VIDE SUR DEMANDE)
+% ============================================================================
+\section{Organisation : planning de la semaine et répartition des rôles}
+
+Cette section est volontairement laissée vierge dans la présente version afin que le groupe puisse y consigner son planning effectif et la répartition des tâches entre ses membres (Tableau~\ref{tab:org}).
+
+\begin{table}[htbp]
+\centering
+\caption{Gabarit de planification et de répartition des rôles (à compléter par l'équipe).}
+\label{tab:org}
+\begin{tabularx}{\linewidth}{@{}p{2.2cm} X p{3.6cm} p{1.6cm}@{}}
+\toprule
+\textbf{Période} & \textbf{Activités et jalons} & \textbf{Responsable(s)} & \textbf{État} \\
+\midrule
+\rule{0pt}{16pt} & & & \\
+\midrule
+\rule{0pt}{16pt} & & & \\
+\midrule
+\rule{0pt}{16pt} & & & \\
+\midrule
+\rule{0pt}{16pt} & & & \\
+\midrule
+\rule{0pt}{16pt} & & & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+% SECTION 4 : CHOIX TECHNIQUES
+% ============================================================================
+\section{Choix techniques : environnement, algorithmes et hyperparamètres}
+
+\subsection{Séparation des jeux d'instances et solveur de référence}
+
+L'ensemble des graines, paramètres d'environnement et réglages algorithmiques figure dans \file{configs/experiment.toml}. Afin de garantir une indépendance totale vis-à-vis de l'ordre d'exécution, chaque instance est tirée par \code{np.random.SeedSequence((split_seed, size, index))} selon trois partitions disjointes :
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Entraînement :} génération en ligne de tailles tirées uniformément dans $\{20, \dots, 50\}$ (graines d'agent \code{101, 202, 303, 404, 505}).
+  \item \textbf{Validation :} $10$ instances fixes pour chacune des tailles $\{20, 35, 50\}$ ($30$ instances, graine \code{41001}), utilisées exclusivement pour le réglage et la sélection du meilleur point de sauvegarde (\textit{checkpoint}).
+  \item \textbf{Test final (tenu à l'écart) :} $100$ instances fixes par taille $\{20, 35, 50\}$ ($300$ instances, graine \code{82001}), jamais consultées pendant le développement ni pour le choix des hyperparamètres.
+\end{itemize}
+
+Le solveur \textbf{Google OR-Tools} emploie la stratégie initiale \code{PATH_CHEAPEST_ARC} suivie de \code{GUIDED_LOCAL_SEARCH} (\file{tsp_rl/reference.py}) sur distances entières $\operatorname{rint}(d \times 10^6)$, avec un critère d'arrêt déterministe \code{solution_limit = 1000} plutôt qu'une limite de temps horloge sensible au matériel. Les $330$ tournées de référence (validation et test) sont conservées dans un cache indexé par empreinte SHA-256 des coordonnées exactes.
+
+\subsection{Méthodes de comparaison et configuration des agents}
+
+Quatre méthodes de référence non apprises complètent l'étude. Les deux contrôles stochastiques (\code{random} et \code{position_random}) sont évalués exactement sur les $5$ graines (\code{101..505}) pour aligner l'estimation de variance sur celle des agents RL :
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{\code{2opt} :} heuristique déterministe appliquant systématiquement la meilleure amélioration \code{2opt}.
+  \item \textbf{\code{random} (5 graines) :} tirage uniforme d'un opérateur parmi $\{\code{2opt}, \code{relocate}, \code{swap}\}$.
+  \item \textbf{\code{vnd} (\textit{Variable Neighborhood Descent}) :} heuristique déterministe classique balayant \code{2opt} jusqu'à épuisement, puis \code{relocate}, puis \code{swap}, en revenant à \code{2opt} après toute amélioration.
+  \item \textbf{\code{position_random} (5 graines) :} tirage uniforme d'un coup valide parmi les actions autorisées par le masque de \code{PositionTSPEnv}.
+\end{enumerate}
+
+Les agents RL reposent sur \code{Stable-Baselines3} (\code{2.3.2}) et \code{sb3-contrib} (\code{2.3.0}) avec PyTorch CPU monocœur (\code{torch.set_num_threads(1)}), chacun entraîné pendant $100\,000$ pas ($500$ épisodes de $200$ itérations) par graine (Tableau~\ref{tab:hparams}). Pour PPO et Position-PPO, \code{n_steps = 2000} aligne chaque lot \textit{on-policy} sur $10$ épisodes complets, et la validation s'exécute strictement après la mise à jour (\code{_on_rollout_start}) en soustrayant sa durée du temps d'entraînement. Un pilote préliminaire sur la graine~\code{101} ayant montré qu'avec la valeur par défaut \code{ent_coef = 0,0} PPO s'effondre rapidement sur l'action constante \code{2opt} ($2{,}872\,\%$ sur validation), le coefficient d'entropie a été fixé à \code{ent_coef = 0,01}, préservant la commutation d'opérateurs ($2{,}326\,\%$ sur validation).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Hyperparamètres des agents RL (\file{configs/experiment.toml}).}
+\label{tab:hparams}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm} X X X@{}}
+\toprule
+\textbf{Paramètre} & \textbf{DQN} & \textbf{PPO} & \textbf{Position-PPO} \\
+\midrule
+Implémentation & SB3 \code{DQN} (\code{MlpPolicy}) & SB3 \code{PPO} (\code{MlpPolicy}) & \code{MaskablePPO} (\code{PairwisePositionPolicy}) \\
+Budget d'entraînement & $100\,000$ pas & $100\,000$ pas & $100\,000$ pas \\
+Actualisation $\gamma$ & $1{,}0$ & $1{,}0$ & $1{,}0$ \\
+Taux d'apprentissage & $10^{-4}$ & $3 \times 10^{-4}$ & $3 \times 10^{-4}$ \\
+Validation & tous les $10\,000$ pas & tous les $10\,000$ pas & tous les $20\,000$ pas \\
+Taille de lot & $32$ & $100$ & $100$ \\
+Autres réglages & \code{buffer_size} $= 10^6$, \code{learning_starts} $= 100$, \code{target_update} $= 10\,000$, $\epsilon_{\text{final}} = 0{,}05$ (fraction $0{,}1$) & \code{n_steps} $= 2\,000$, \code{n_epochs} $= 10$, $\lambda_{\text{GAE}} = 0{,}95$, $\varepsilon_{\text{clip}} = 0{,}2$, \code{ent_coef} $= 0{,}01$, \code{vf_coef} $= 0{,}5$, \code{max_grad_norm} $= 0{,}5$ & \code{n_steps} $= 2\,000$, \code{n_epochs} $= 10$, $\lambda_{\text{GAE}} = 0{,}95$, $\varepsilon_{\text{clip}} = 0{,}2$, \code{ent_coef} $= 0{,}01$, \code{max_size} $= 50$, \code{node_dim} $= 32$, \code{pair_dim} $= 16$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+% SECTION 5 : EXPÉRIENCES ET RÉSULTATS
+% ============================================================================
+\section{Expériences et résultats}
+
+Tous les tableaux et figures présentés ci-après sont produits automatiquement à partir des fichiers CSV de test par \code{python -m scripts.make_report_assets results/test_*.csv}.
+
+\subsection{Métrique principale : écart final à OR-Tools et tests d'hypothèses}
+
+Le Tableau~\ref{tab:main_gap} rapporte les écarts finaux moyens à OR-Tools et leurs intervalles de confiance à $95\,\%$ sur les $100$ instances tenues à l'écart par taille, et le Tableau~\ref{tab:paired} résume les tests bootstrap appariés. La Figure~\ref{fig:gap_dist} montre la dispersion des écarts par instance pour la suite de sélection d'opérateur.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Métrique principale : écart final moyen (\%) par rapport à OR-Tools après $200$ itérations ($100$ instances par taille ; les méthodes multi-graines sont moyennées sur $5$ graines par instance).}
+\label{tab:main_gap}
+\begin{tabular}{@{}l r c c | r c c@{}}
+\toprule
+& \multicolumn{3}{c|}{\textbf{Suite sélection d'opérateur (scan complet)}} & \multicolumn{3}{c}{\textbf{Suite sélection de position (1 coup / pas)}} \\
+\textbf{Taille} & \textbf{Méthode} & \textbf{Écart (\%)} & \textbf{IC 95\,\% (\%)} & \textbf{Méthode} & \textbf{Écart (\%)} & \textbf{IC 95\,\% (\%)} \\
+\midrule
+\multirow{5}{*}{$20$ villes}
+  & \code{2opt}            & $1{,}218$ & $[0{,}798,\; 1{,}692]$ & \code{position_random} & $7{,}985$ & $[7{,}042,\; 8{,}958]$ \\
+  & \code{random} (5 gr.)  & $0{,}951$ & $[0{,}642,\; 1{,}311]$ & \code{position_ppo} (5 gr.) & $\mathbf{1{,}694}$ & $[1{,}352,\; 2{,}050]$ \\
+  & \code{vnd}             & $\mathbf{0{,}634}$ & $[0{,}334,\; 0{,}982]$ & & & \\
+  & \code{dqn} (5 gr.)     & $0{,}683$ & $[0{,}378,\; 1{,}035]$ & & & \\
+  & \code{ppo} (5 gr.)     & $1{,}074$ & $[0{,}728,\; 1{,}467]$ & & & \\
+\midrule
+\multirow{5}{*}{$35$ villes}
+  & \code{2opt}            & $2{,}598$ & $[1{,}983,\; 3{,}257]$ & \code{position_random} & $18{,}297$ & $[16{,}746,\; 19{,}827]$ \\
+  & \code{random} (5 gr.)  & $2{,}498$ & $[2{,}004,\; 3{,}023]$ & \code{position_ppo} (5 gr.) & $\mathbf{4{,}614}$ & $[4{,}107,\; 5{,}150]$ \\
+  & \code{vnd}             & $\mathbf{1{,}817}$ & $[1{,}340,\; 2{,}362]$ & & & \\
+  & \code{dqn} (5 gr.)     & $1{,}898$ & $[1{,}414,\; 2{,}432]$ & & & \\
+  & \code{ppo} (5 gr.)     & $2{,}834$ & $[2{,}347,\; 3{,}345]$ & & & \\
+\midrule
+\multirow{5}{*}{$50$ villes}
+  & \code{2opt}            & $3{,}344$ & $[2{,}828,\; 3{,}868]$ & \code{position_random} & $20{,}342$ & $[19{,}204,\; 21{,}493]$ \\
+  & \code{random} (5 gr.)  & $2{,}940$ & $[2{,}521,\; 3{,}345]$ & \code{position_ppo} (5 gr.) & $\mathbf{6{,}998}$ & $[6{,}418,\; 7{,}590]$ \\
+  & \code{vnd}             & $\mathbf{2{,}666}$ & $[2{,}219,\; 3{,}110]$ & & & \\
+  & \code{dqn} (5 gr.)     & $2{,}702$ & $[2{,}265,\; 3{,}152]$ & & & \\
+  & \code{ppo} (5 gr.)     & $3{,}112$ & $[2{,}694,\; 3{,}546]$ & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\caption{Comparaisons appariées par bootstrap ($10\,000$ tirages, $100$ instances par taille). Un écart $\Delta < 0$ favorise la méthode de gauche ; les ex-æquo complètent le compte Pire / Meilleur sur $100$.}
+\label{tab:paired}
+\begin{tabular}{@{}r l r c c r@{}}
+\toprule
+\textbf{Villes} & \textbf{Comparaison} & \textbf{Diff. (pp)} & \textbf{IC 95\,\% apparié} & \textbf{Verdict} & \textbf{Pire/Meill.} \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Suite sélection d'opérateur}} \\
+20 & \textbf{H1 :} \code{dqn - 2opt}     & $-0{,}534$ & $[-0{,}892,\; -0{,}247]$ & \textbf{Validée} & $2 / 31$ \\
+20 & \textbf{H2 :} \code{dqn - random}   & $-0{,}268$ & $[-0{,}524,\; -0{,}037]$ & \textbf{Validée} & $29 / 37$ \\
+20 & \textbf{H1-PPO :} \code{ppo - 2opt} & $-0{,}143$ & $[-0{,}424,\; +0{,}140]$ & Non validée & $16 / 41$ \\
+20 & \textbf{H2-PPO :} \code{ppo - random}& $+0{,}123$ & $[-0{,}050,\; +0{,}308]$ & Non validée & $44 / 25$ \\
+20 & \code{dqn - vnd} (expl.)     & $+0{,}049$ & $[+0{,}003,\; +0{,}118]$ & --- & $7 / 2$ \\
+20 & \code{ppo - dqn} (expl.)     & $+0{,}391$ & $[+0{,}127,\; +0{,}707]$ & --- & $40 / 17$ \\
+\midrule
+35 & \textbf{H1 :} \code{dqn - 2opt}     & $-0{,}700$ & $[-0{,}990,\; -0{,}444]$ & \textbf{Validée} & $10 / 42$ \\
+35 & \textbf{H2 :} \code{dqn - random}   & $-0{,}600$ & $[-1{,}000,\; -0{,}233]$ & \textbf{Validée} & $31 / 52$ \\
+35 & \textbf{H1-PPO :} \code{ppo - 2opt} & $+0{,}235$ & $[-0{,}259,\; +0{,}726]$ & Non validée & $43 / 39$ \\
+35 & \textbf{H2-PPO :} \code{ppo - random}& $+0{,}336$ & $[+0{,}033,\; +0{,}645]$ & Non validée & $57 / 32$ \\
+35 & \code{dqn - vnd} (expl.)     & $+0{,}081$ & $[+0{,}037,\; +0{,}132]$ & --- & $25 / 2$ \\
+35 & \code{ppo - dqn} (expl.)     & $+0{,}936$ & $[+0{,}546,\; +1{,}351]$ & --- & $59 / 24$ \\
+\midrule
+50 & \textbf{H1 :} \code{dqn - 2opt}     & $-0{,}642$ & $[-0{,}874,\; -0{,}434]$ & \textbf{Validée} & $6 / 57$ \\
+50 & \textbf{H2 :} \code{dqn - random}   & $-0{,}238$ & $[-0{,}579,\; +0{,}102]$ & Non validée & $41 / 50$ \\
+50 & \textbf{H1-PPO :} \code{ppo - 2opt} & $-0{,}232$ & $[-0{,}614,\; +0{,}138]$ & Non validée & $41 / 54$ \\
+50 & \textbf{H2-PPO :} \code{ppo - random}& $+0{,}172$ & $[-0{,}156,\; +0{,}484]$ & Non validée & $59 / 40$ \\
+50 & \code{dqn - vnd} (expl.)     & $+0{,}037$ & $[-0{,}012,\; +0{,}089]$ & --- & $18 / 3$ \\
+50 & \code{ppo - dqn} (expl.)     & $+0{,}410$ & $[+0{,}089,\; +0{,}740]$ & --- & $62 / 32$ \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{Suite séparée sélection de position (1 candidat / itération)}} \\
+20 & \textbf{H\_pos :} \code{position_ppo - position_random} & $-6{,}291$ & $[-7{,}225,\; -5{,}387]$ & \textbf{Validée} & $5 / 95$ \\
+35 & \textbf{H\_pos :} \code{position_ppo - position_random} & $-13{,}683$& $[-15{,}186,\; -12{,}297]$& \textbf{Validée} & $1 / 98$ \\
+50 & \textbf{H\_pos :} \code{position_ppo - position_random} & $-13{,}345$& $[-14{,}353,\; -12{,}325]$& \textbf{Validée} & $0 / 100$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_distribution.png}
+\caption{Distribution par instance des écarts finaux à OR-Tools (suite sélection d'opérateur). Les valeurs minimales atteignent $-0{,}592\,\%$ à $35$ villes et $-2{,}836\,\%$ à $50$ villes, confirmant que les heuristiques dépassent ponctuellement OR-Tools (\code{solution_limit = 1000}).}
+\label{fig:gap_dist}
+\end{figure}
+
+\subsection{Résultats par graine et coût d'entraînement}
+
+Les durées d'entraînement sont rapportées indépendamment du temps d'évaluation dans le Tableau~\ref{tab:seeds}. Les journaux historiques de DQN mesurent la durée combinée entraînement + validation ($72{,}7$\,s en moyenne), alors que PPO ($66{,}7$\,s d'entraînement pur et $19{,}8$\,s de validation) et Position-PPO ($414{,}4$\,s d'entraînement pur et $21{,}4$\,s de validation) isolent les deux phases.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Résultats détaillés par graine (point de sauvegarde retenu sur validation et écarts finaux sur test).}
+\label{tab:seeds}
+\begin{tabular}{@{}l r r r r r r r@{}}
+\toprule
+\textbf{Agent} & \textbf{Graine} & \textbf{Pas retenu} & \textbf{Val. (\%)} & \textbf{20 v. (\%)} & \textbf{35 v. (\%)} & \textbf{50 v. (\%)} & \textbf{Train / Val (s)} \\
+\midrule
+\code{dqn} & 101 & $90\,000$ & $2{,}272$ & $0{,}698$ & $1{,}897$ & $2{,}757$ & $62{,}8$ (total) / --- \\
+\code{dqn} & 202 & $20\,000$ & $2{,}287$ & $0{,}686$ & $1{,}873$ & $2{,}666$ & $76{,}4$ (total) / --- \\
+\code{dqn} & 303 & $50\,000$ & $2{,}277$ & $0{,}678$ & $1{,}843$ & $2{,}693$ & $72{,}3$ (total) / --- \\
+\code{dqn} & 404 & $30\,000$ & $2{,}277$ & $0{,}634$ & $1{,}916$ & $2{,}698$ & $76{,}2$ (total) / --- \\
+\code{dqn} & 505 & $50\,000$ & $2{,}272$ & $0{,}721$ & $1{,}960$ & $2{,}699$ & $75{,}8$ (total) / --- \\
+\midrule
+\code{ppo} & 101 & $30\,000$ & $2{,}326$ & $1{,}171$ & $3{,}211$ & $3{,}200$ & $91{,}5$ / $24{,}4$ \\
+\code{ppo} & 202 & $100\,000$& $2{,}277$ & $\mathbf{0{,}634}$ & $\mathbf{1{,}886}$ & $\mathbf{2{,}669}$ & $64{,}0$ / $18{,}4$ \\
+\code{ppo} & 303 & $20\,000$ & $2{,}328$ & $1{,}178$ & $3{,}274$ & $3{,}139$ & $61{,}6$ / $16{,}7$ \\
+\code{ppo} & 404 & $80\,000$ & $2{,}326$ & $1{,}171$ & $3{,}199$ & $3{,}210$ & $59{,}5$ / $20{,}1$ \\
+\code{ppo} & 505 & $40\,000$ & $2{,}872$ & $1{,}218$ & $2{,}598$ & $3{,}344$ & $56{,}8$ / $19{,}4$ \\
+\midrule
+\code{position_ppo} & 101 & $80\,000$ & $4{,}342$ & $1{,}938$ & $5{,}377$ & $7{,}698$ & $500{,}6$ / $22{,}0$ \\
+\code{position_ppo} & 202 & $80\,000$ & $4{,}838$ & $2{,}048$ & $4{,}408$ & $7{,}421$ & $404{,}1$ / $21{,}3$ \\
+\code{position_ppo} & 303 & $100\,000$& $4{,}172$ & $1{,}756$ & $4{,}559$ & $\mathbf{6{,}224}$ & $384{,}2$ / $20{,}9$ \\
+\code{position_ppo} & 404 & $60\,000$ & $4{,}517$ & $1{,}512$ & $4{,}718$ & $6{,}983$ & $383{,}8$ / $20{,}9$ \\
+\code{position_ppo} & 505 & $80\,000$ & $4{,}476$ & $\mathbf{1{,}217}$ & $\mathbf{4{,}007}$ & $6{,}662$ & $399{,}2$ / $22{,}2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Les cinq exécutions de DQN convergent vers des écarts très stables ($0{,}634\,\%$ à $0{,}721\,\%$ à $20$ villes ; $2{,}666\,\%$ à $2{,}757\,\%$ à $50$ villes). En revanche, PPO affiche une variance prononcée : seule la graine~\code{202} retrouve le niveau de \code{vnd} ($0{,}634\,\%$, $1{,}886\,\%$, $2{,}669\,\%$). Dans l'extension position, la graine~\code{505} atteint $1{,}217\,\%$ à $20$ villes, soit la performance de \code{2opt} ($1{,}218\,\%$) avec $170\times$ moins d'évaluations.
+
+\subsection{Métriques secondaires : évolution de la longueur et du gap au fil des itérations}
+
+Le Tableau~\ref{tab:length_prog} retrace l'évolution directe de la longueur moyenne brute depuis la tournée initiale du plus proche voisin ($L_0$) jusqu'à $t = 200$. Les Figures~\ref{fig:len_full} à~\ref{fig:pos_gap} présentent les trajectoires complètes et initiales en longueur brute et en écart relatif pour les deux suites expérimentales.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Évolution de la longueur moyenne des tournées aux itérations clés (\file{length_summary.csv}), de $L_0$ (plus proche voisin) jusqu'à $t=200$, face à OR-Tools ($L_{\text{OR-Tools}}$).}
+\label{tab:length_prog}
+\begin{tabular}{@{}r l r r r r r r r r@{}}
+\toprule
+\textbf{Villes} & \textbf{Méthode} & \textbf{$L_0$ (NN)} & \textbf{$t=1$} & \textbf{$t=10$} & \textbf{$t=20$} & \textbf{$t=50$} & \textbf{$t=200$} & \textbf{$L_{\text{OR-Tools}}$} & \textbf{Réd. (\%)} \\
+\midrule
+\multirow{7}{*}{20}
+  & \code{2opt}            & $4{,}5113$ & $4{,}2528$ & $3{,}9019$ & $3{,}9001$ & $3{,}9001$ & $3{,}9001$ & \multirow{7}{*}{$3{,}8504$} & $13{,}55\,\%$ \\
+  & \code{random}          & $4{,}5113$ & $4{,}2863$ & $3{,}9035$ & $3{,}8889$ & $3{,}8887$ & $3{,}8887$ & & $13{,}80\,\%$ \\
+  & \code{vnd}             & $4{,}5113$ & $4{,}2528$ & $3{,}8839$ & $3{,}8766$ & $3{,}8766$ & $\mathbf{3{,}8766}$ & & $\mathbf{14{,}07\,\%}$ \\
+  & \code{dqn}             & $4{,}5113$ & $4{,}2528$ & $3{,}8986$ & $3{,}8955$ & $3{,}8833$ & $3{,}8784$ & & $14{,}03\,\%$ \\
+  & \code{ppo}             & $4{,}5113$ & $4{,}2536$ & $3{,}9765$ & $3{,}9757$ & $3{,}9757$ & $3{,}8937$ & & $13{,}69\,\%$ \\
+  \cmidrule{2-8}\cmidrule{10-10}
+  & \code{position_random} & $4{,}5113$ & $4{,}5090$ & $4{,}4771$ & $4{,}4466$ & $4{,}3719$ & $4{,}1601$ & & $7{,}78\,\%$ \\
+  & \code{position_ppo}    & $4{,}5113$ & $4{,}4406$ & $4{,}1941$ & $4{,}0991$ & $4{,}0095$ & $3{,}9174$ & & $13{,}16\,\%$ \\
+\midrule
+\multirow{7}{*}{35}
+  & \code{2opt}            & $6{,}0009$ & $5{,}7130$ & $5{,}0005$ & $4{,}9944$ & $4{,}9944$ & $4{,}9944$ & \multirow{7}{*}{$4{,}8682$} & $16{,}77\,\%$ \\
+  & \code{random}          & $6{,}0009$ & $5{,}7495$ & $5{,}0629$ & $4{,}9957$ & $4{,}9887$ & $4{,}9887$ & & $16{,}87\,\%$ \\
+  & \code{vnd}             & $6{,}0009$ & $5{,}7130$ & $4{,}9857$ & $4{,}9567$ & $4{,}9567$ & $\mathbf{4{,}9567}$ & & $\mathbf{17{,}40\,\%}$ \\
+  & \code{dqn}             & $6{,}0009$ & $5{,}7130$ & $4{,}9920$ & $4{,}9789$ & $4{,}9652$ & $4{,}9607$ & & $17{,}33\,\%$ \\
+  & \code{ppo}             & $6{,}0009$ & $5{,}7057$ & $5{,}1735$ & $5{,}1494$ & $5{,}1493$ & $5{,}0051$ & & $16{,}59\,\%$ \\
+  \cmidrule{2-8}\cmidrule{10-10}
+  & \code{position_random} & $6{,}0009$ & $5{,}9991$ & $5{,}9859$ & $5{,}9725$ & $5{,}9230$ & $5{,}7587$ & & $4{,}04\,\%$ \\
+  & \code{position_ppo}    & $6{,}0009$ & $5{,}9325$ & $5{,}5794$ & $5{,}4463$ & $5{,}2889$ & $5{,}0936$ & & $15{,}12\,\%$ \\
+\midrule
+\multirow{7}{*}{50}
+  & \code{2opt}            & $7{,}0239$ & $6{,}7275$ & $5{,}9397$ & $5{,}9153$ & $5{,}9153$ & $5{,}9153$ & \multirow{7}{*}{$5{,}7232$} & $15{,}78\,\%$ \\
+  & \code{random}          & $7{,}0239$ & $6{,}8078$ & $6{,}0370$ & $5{,}9077$ & $5{,}8915$ & $5{,}8915$ & & $16{,}12\,\%$ \\
+  & \code{vnd}             & $7{,}0239$ & $6{,}7275$ & $5{,}9328$ & $5{,}8766$ & $5{,}8763$ & $\mathbf{5{,}8763}$ & & $\mathbf{16{,}34\,\%}$ \\
+  & \code{dqn}             & $7{,}0239$ & $6{,}7275$ & $5{,}9370$ & $5{,}8977$ & $5{,}8827$ & $5{,}8783$ & & $16{,}31\,\%$ \\
+  & \code{ppo}             & $7{,}0239$ & $6{,}7669$ & $6{,}1792$ & $6{,}1214$ & $6{,}1193$ & $5{,}9023$ & & $15{,}97\,\%$ \\
+  \cmidrule{2-8}\cmidrule{10-10}
+  & \code{position_random} & $7{,}0239$ & $7{,}0213$ & $7{,}0139$ & $7{,}0061$ & $6{,}9863$ & $6{,}8873$ & & $1{,}95\,\%$ \\
+  & \code{position_ppo}    & $7{,}0239$ & $6{,}9455$ & $6{,}6329$ & $6{,}5170$ & $6{,}3444$ & $6{,}1232$ & & $12{,}82\,\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/length_by_iteration.png}
+\caption{Évolution de la longueur moyenne des tournées sur $200$ itérations (sélection d'opérateur), encadrée par le départ du plus proche voisin (\code{nn_start}) et la référence OR-Tools (\code{or_tools}).}
+\label{fig:len_full}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/length_by_iteration_early.png}
+\caption{Vue détaillée des $50$ premières itérations (longueur moyenne, sélection d'opérateur).}
+\label{fig:len_early}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_by_iteration.png}
+\caption{Évolution de l'écart moyen (\%) à OR-Tools sur l'ensemble des $200$ itérations (sélection d'opérateur).}
+\label{fig:gap_full}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_by_iteration_early.png}
+\caption{Évolution de l'écart moyen (\%) sur les $50$ premières itérations (sélection d'opérateur).}
+\label{fig:gap_early}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/position_length_by_iteration.png}
+\caption{Évolution de la longueur moyenne des tournées sur $200$ coups unitaires (suite sélection de position).}
+\label{fig:pos_len}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/position_gap_by_iteration.png}
+\caption{Évolution de l'écart moyen (\%) à OR-Tools sur $200$ coups unitaires (suite sélection de position).}
+\label{fig:pos_gap}
+\end{figure}
+
+\subsection{Métriques secondaires : temps d'utilisation, travail d'exploration et dynamique des opérateurs}
+
+Les Tableaux~\ref{tab:resources} et~\ref{tab:optima} présentent respectivement les temps médians d'inférence par épisode (CPU monocœur), le nombre moyen de candidats évalués, et l'itération de convergence vers un optimum local pour les baselines. La Figure~\ref{fig:tradeoff} met en relation qualité finale et coût d'évaluation, tandis que la Figure~\ref{fig:op_choices} et le Tableau~\ref{tab:applied} comparent la fréquence brute de sélection des opérateurs à celle des coups réellement améliorants.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Temps médian d'inférence par épisode et nombre moyen de coups candidats évalués (\file{resource_summary.csv}).}
+\label{tab:resources}
+\begin{tabular}{@{}r l l r r@{}}
+\toprule
+\textbf{Villes} & \textbf{Suite} & \textbf{Méthode} & \textbf{Médiane / épisode (ms)} & \textbf{Coups candidats évalués} \\
+\midrule
+\multirow{7}{*}{20}
+  & Opérateur & \code{2opt}            & $\mathbf{13{,}9}$ & $34\,000$ \\
+  & Opérateur & \code{random}          & $29{,}2$ & $47\,942$ \\
+  & Opérateur & \code{vnd}             & $27{,}2$ & $38\,114$ \\
+  & Opérateur & \code{dqn}             & $35{,}4$ & $50\,526$ \\
+  & Opérateur & \code{ppo}             & $48{,}1$ & $49\,447$ \\
+  & Position  & \code{position_random} & $14{,}0$ & $\mathbf{200}$ \\
+  & Position  & \code{position_ppo}    & $141{,}7$& $\mathbf{200}$ \\
+\midrule
+\multirow{7}{*}{35}
+  & Opérateur & \code{2opt}            & $\mathbf{16{,}5}$ & $112\,000$ \\
+  & Opérateur & \code{random}          & $39{,}7$ & $154\,232$ \\
+  & Opérateur & \code{vnd}             & $40{,}5$ & $119\,603$ \\
+  & Opérateur & \code{dqn}             & $42{,}6$ & $167\,332$ \\
+  & Opérateur & \code{ppo}             & $54{,}5$ & $159\,167$ \\
+  & Position  & \code{position_random} & $\mathbf{12{,}3}$ & $\mathbf{200}$ \\
+  & Position  & \code{position_ppo}    & $139{,}7$ & $\mathbf{200}$ \\
+\midrule
+\multirow{7}{*}{50}
+  & Opérateur & \code{2opt}            & $\mathbf{18{,}3}$ & $235\,000$ \\
+  & Opérateur & \code{random}          & $58{,}2$ & $319\,884$ \\
+  & Opérateur & \code{vnd}             & $53{,}6$ & $246\,736$ \\
+  & Opérateur & \code{dqn}             & $52{,}2$ & $348\,272$ \\
+  & Opérateur & \code{ppo}             & $62{,}6$ & $331\,706$ \\
+  & Position  & \code{position_random} & $\mathbf{12{,}8}$ & $\mathbf{200}$ \\
+  & Position  & \code{position_ppo}    & $133{,}8$ & $\mathbf{200}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Itération d'atteinte de l'optimum local pertinent pour les méthodes classiques (\file{baseline_optimum_summary.csv}).}
+\label{tab:optima}
+\begin{tabular}{@{}r l r r r r@{}}
+\toprule
+\textbf{Villes} & \textbf{Méthode} & \textbf{Épisodes} & \textbf{Atteints} & \textbf{Pas médian} & \textbf{Dernier pas} \\
+\midrule
+20 & \code{2opt}   & $100$ & $100$ & $5{,}0$  & $13$ \\
+20 & \code{vnd}    & $100$ & $100$ & $8{,}0$  & $17$ \\
+20 & \code{random} & $500$ & $500$ & $11{,}0$ & $33$ \\
+\midrule
+35 & \code{2opt}   & $100$ & $100$ & $9{,}0$  & $15$ \\
+35 & \code{vnd}    & $100$ & $100$ & $12{,}0$ & $22$ \\
+35 & \code{random} & $500$ & $500$ & $16{,}0$ & $52$ \\
+\midrule
+50 & \code{2opt}   & $100$ & $100$ & $11{,}0$ & $19$ \\
+50 & \code{vnd}    & $100$ & $100$ & $15{,}0$ & $25$ \\
+50 & \code{random} & $500$ & $500$ & $19{,}0$ & $51$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_vs_evaluations.png}
+\caption{Compromis entre écart final moyen et nombre moyen de candidats évalués (axe horizontal logarithmique).}
+\label{fig:tradeoff}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/operator_choices.png}
+\caption{Proportion des opérateurs choisis au fil des $200$ itérations (\code{dqn}, \code{ppo}, \code{position_ppo}). Ces courbes incluent les étapes \textit{no-op} sur tournées déjà convergées.}
+\label{fig:op_choices}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Sélections totales d'opérateurs vs coups ayant effectivement amélioré la tournée (\file{operator_applied_summary.csv}, $300\,000$ pas par agent sur le jeu de test).}
+\label{tab:applied}
+\begin{tabular}{@{}l l r r r r@{}}
+\toprule
+\textbf{Agent} & \textbf{Opérateur} & \textbf{Choix totaux} & \textbf{Part totale (\%)} & \textbf{Coups appliqués} & \textbf{Part appliquée (\%)} \\
+\midrule
+\multirow{3}{*}{\code{dqn}}
+  & \code{2opt}     & $98\,695$  & $32{,}90\,\%$ & $10\,095$ & $\mathbf{81{,}46\,\%}$ \\
+  & \code{relocate} & $131\,492$ & $43{,}83\,\%$ & $2\,214$  & $17{,}87\,\%$ \\
+  & \code{swap}     & $69\,813$  & $23{,}27\,\%$ & $83$      & $0{,}67\,\%$ \\
+\midrule
+\multirow{3}{*}{\code{ppo}}
+  & \code{2opt}     & $136\,262$ & $45{,}42\,\%$ & $6\,007$  & $40{,}66\,\%$ \\
+  & \code{relocate} & $116\,518$ & $38{,}84\,\%$ & $8\,766$  & $\mathbf{59{,}34\,\%}$ \\
+  & \code{swap}     & $47\,220$  & $15{,}74\,\%$ & $0$       & $0{,}00\,\%$ \\
+\midrule
+\multirow{3}{*}{\code{position_ppo}}
+  & \code{2opt}     & $211\,505$ & $70{,}50\,\%$ & $9\,654$  & $\mathbf{88{,}33\,\%}$ \\
+  & \code{relocate} & $80\,460$  & $26{,}82\,\%$ & $1\,204$  & $11{,}02\,\%$ \\
+  & \code{swap}     & $8\,035$   & $2{,}68\,\%$  & $72$      & $0{,}66\,\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+% SECTION 6 : ANALYSE
+% ============================================================================
+\section{Analyse : validation des hypothèses, cas d'échec et limites}
+
+\subsection{Bilan de validation des hypothèses}
+
+L'hypothèse \textbf{H1-DQN} est validée sur les trois tailles testées : DQN améliore significativement \code{2opt} de $-0{,}534$, $-0{,}700$ et $-0{,}642$\,pp à $20$, $35$ et $50$ villes, n'étant battu que sur $2$, $10$ et $6$ des $100$ instances respectivement (Tableau~\ref{tab:paired}). L'hypothèse de contrôle \textbf{H2-DQN} est validée à $20$ ($-0{,}268$\,pp) et $35$ villes ($-0{,}600$\,pp) ; à $50$ villes, l'écart moyen reste favorable ($-0{,}238$\,pp, meilleur sur $50$ instances contre $41$), mais l'intervalle de confiance $[-0{,}579,\, +0{,}102]$ inclut zéro et empêche de conclure formellement au-delà du hasard à $50$ villes.
+
+Pour la variante \textbf{PPO} en sélection d'opérateur, \textbf{H1-PPO} et \textbf{H2-PPO} sont toutes deux rejetées aux trois tailles : l'agent échoue à dépasser \code{2opt}, reste en retrait face à \code{random} à $35$ et $50$ villes, et est systématiquement devancé par \code{dqn} ($+0{,}391$, $+0{,}936$ et $+0{,}410$\,pp). Par ailleurs, la comparaison exploratoire avec \code{vnd} montre que la simple stratégie déterministe multi-voisinages obtient les meilleurs scores moyens de la suite d'opérateurs ($0{,}634\,\%$, $1{,}817\,\%$, $2{,}666\,\%$), devançant légèrement DQN tout en évaluant $29\,\%$ de candidats en moins à $50$ villes ($246\,736$ contre $348\,272$).
+
+Enfin, dans la suite séparée en un seul candidat par étape, l'hypothèse \textbf{H\_pos} est fortement validée aux trois tailles : \code{position_ppo} surpasse \code{position_random} de $-6{,}291$, $-13{,}683$ et $-13{,}345$\,pp, l'emportant sur $95/100$, $98/100$ et $100/100$ instances.
+
+\subsection{Interprétation des comportements et cas d'échec}
+
+\subsubsection*{Comportement effectif de DQN et biais visuel des \textit{no-op}}
+La Figure~\ref{fig:op_choices} suggère une forte utilisation de \code{relocate} ($43{,}8\,\%$) et \code{swap} ($23{,}3\,\%$) sur la durée totale des épisodes DQN. Toutefois, le Tableau~\ref{tab:applied} montre que sur les mouvements \emph{réellement améliorants}, DQN applique \textbf{81,46\,\% de \code{2opt}}, \textbf{17,87\,\% de \code{relocate}} et seulement \textbf{0,67\,\% de \code{swap}}. L'agent a donc appris un ordonnancement proche de VND (\code{2opt} d'abord pour éliminer les croisements, puis \code{relocate} pour les ajustements locaux). Une fois atteint un optimum local conjoint vers les itérations $20$--$45$, toute action produit une récompense nulle, et chaque graine fige une action par défaut arbitraire sur état saturé (\code{swap} pour les graines \code{202/303}, \code{relocate} pour \code{404/505}, \code{2opt} pour \code{101}), ce qui augmente le nombre de candidats évalués sans gain sur la tournée.
+
+\subsubsection*{Diagnostic graine par graine de l'échec de PPO}
+L'examen des mouvements appliqués explique précisément l'instabilité de PPO sous $100\,000$ pas. La graine~\code{202} apprend une politique quasi-VND efficace ($2\,274$ coups \code{2opt} et $210$ coups \code{relocate} appliqués, atteignant $0{,}634\,\%$, $1{,}886\,\%$, $2{,}669\,\%$). À l'inverse, les graines \code{101}, \code{303} et \code{404} s'enferment initialement sur \code{relocate} ($\approx 2\,850$ coups appliqués), stagnant sur un plateau élevé jusqu'à ce que la variable temporelle $(T-t)/T$ déclenche tardivement un basculement vers \code{2opt} ($\approx 500$ coups appliqués autour des itérations $85$--$105$ et $150$--$170$, visibles sur la Figure~\ref{fig:gap_full}). Quant à la graine~\code{505}, elle n'applique exclusivement que \code{2opt} ($2\,222$ coups) et s'aligne exactement sur les résultats de \code{2opt} pur ($1{,}218\,\%$, $2{,}598\,\%$, $3{,}344\,\%$). Sur le plan algorithmique, le tampon de rejeu hors-politique (\textit{off-policy}) de DQN conserve efficacement les transitions rares de sortie de plateau, alors que l'apprentissage \textit{on-policy} de PPO perd ces signaux entre lots de $2\,000$ pas.
+
+\subsubsection*{Saturation de l'horizon et compromis qualité-travail-latence}
+Sur les voisinages complets, $100\,\%$ des épisodes des méthodes classiques prouvent l'atteinte de leur optimum local au plus tard à l'itération~$19$ pour \code{2opt}, $25$ pour \code{vnd} et $52$ pour \code{random} (Tableau~\ref{tab:optima}) ; le budget de $200$ pas n'est donc pas contraignant sans opérateur de perturbation, et la distinction entre méthodes s'observe essentiellement dans les $50$ premières itérations (Figures~\ref{fig:len_early} et~\ref{fig:gap_early}). À l'opposé, \code{position_ppo} continue de raccourcir la tournée tout au long de l'épisode (Figures~\ref{fig:pos_len} et~\ref{fig:pos_gap}), son dernier coup améliorant médian survenant aux pas \textbf{93} ($n=20$), \textbf{143} ($n=35$) et \textbf{155} ($n=50$).
+
+Comme l'illustre la Figure~\ref{fig:tradeoff}, \code{position_ppo} atteint $1{,}694\,\%$ à $20$ villes (et $1{,}217\,\%$ sur la graine~\code{505}) en n'évaluant que \textbf{200 candidats} au total contre $34\,000$ pour \code{2opt} ($170\times$ moins) et $348\,272$ pour DQN à $50$ villes ($1\,741\times$ moins). En contrepartie, l'évaluation du réseau neuronal pair-à-pair porte le temps médian d'inférence à $133{,}8$--$141{,}7$\,ms par épisode, contre $13{,}9$--$18{,}3$\,ms pour le calcul matriciel vectorisé de \code{2opt} (Tableau~\ref{tab:resources}).
+
+\subsection{Limites de l'étude}
+
+Quatre limites encadrent la portée de ces conclusions :
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Classe d'instances et initialisation :} les expériences portent sur des points uniformes dans $[0,1]^2$ de taille $n \le 50$ initialisés exclusivement par plus proche voisin depuis la ville~$0$ ; la généralisation à des instances structurées (grappes, TSPLIB) ou de plus grande taille reste à établir.
+  \item \textbf{Absence de mécanisme de diversification :} le rejet des coups non-améliorants dans \code{TSPEnv} bloque toutes les méthodes à balayage complet sur leur premier optimum local conjoint avant le pas~$52$.
+  \item \textbf{Référence heuristique :} OR-Tools sous \code{solution_limit = 1000} peut être battu sur de grandes instances (jusqu'à $-2{,}836\,\%$ à $50$ villes), ce qui rappelle que la référence n'est pas un optimum exact certifié.
+  \item \textbf{Budget et mesure du temps :} les temps CPU dépendent de la charge machine, la durée mesurée pour DQN inclut sa phase de validation (contrairement à PPO et Position-PPO), et le budget d'entraînement a été fixé à $100\,000$ pas pour rester exécutable sur ordinateur portable sans GPU.
+\end{enumerate}
+
+% ============================================================================
+% SECTION 7 : CONCLUSION ET PERSPECTIVES
+% ============================================================================
+\section{Conclusion et perspectives}
+
+\subsection{Bilan des enseignements}
+
+À budget strictement identique de $200$ itérations sur TSP euclidien ($20$ à $50$ villes), nos expériences démontrent qu'un agent \textbf{DQN} sélectionnant les opérateurs d'amélioration surpasse significativement la recherche locale classique \code{2opt} aux trois tailles et dépasse le contrôle aléatoire à $20$ et $35$ villes. Cette performance repose sur l'apprentissage d'un enchaînement proche de \code{vnd} (\code{2opt} puis \code{relocate}), bien que l'heuristique déterministe \code{vnd} demeure légèrement supérieure sans phase d'entraînement et avec un moindre coût d'exploration. Sous le même budget CPU de $100\,000$ pas, \textbf{PPO} se révèle trop instable d'une graine à l'autre pour rivaliser en sélection d'opérateur. En revanche, dans l'extension avancée de sélection de position, \textbf{\code{Position-PPO}} doté de l'architecture bilinéaire \code{PairwisePositionPolicy} valide massivement son efficacité face au hasard unitaire ($6{,}3$ à $13{,}7$\,pp d'écart) et réalise un compromis remarquable entre qualité de tournée et nombre d'évaluations de voisinage.
+
+\subsection{Perspectives d'extension}
+
+Avec un temps de développement supplémentaire, quatre prolongements permettraient de lever les principales limites identifiées :
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Introduire un opérateur de perturbation :} l'ajout d'une perturbation contrôlée (de type \textit{double-bridge}) permettrait aux agents de s'échapper des optima locaux après l'itération~$25$ et rendrait la contrainte des $200$ itérations réellement discriminante.
+  \item \textbf{Indiquer l'échec courant dans l'état de \code{TSPEnv} :} ajouter trois indicateurs binaires précisant si chaque opérateur vient d'échouer sur la tournée courante supprimerait le coût des \textit{no-op} répétés et faciliterait l'apprentissage d'une commutation immédiate.
+  \item \textbf{Stabiliser PPO en sélection d'opérateur :} évaluer un pré-entraînement par clonage comportemental sur trajectoires VND ou un recuit progressif de \code{ent_coef} sur un plus grand nombre de pas pour éviter le verrouillage initial.
+  \item \textbf{Enrichir le codage de graphe de \code{Position-PPO} :} remplacer le pooling global moyen de \code{PairwisePositionPolicy} par des couches d'attention multi-têtes sur les $k$ plus proches voisins (dans la lignée de Kool et al., 2019 et da Costa et al., 2020) et prolonger l'entraînement au-delà de $100\,000$ pas afin de réduire l'écart résiduel à $35$ et $50$ villes.
+\end{enumerate}
+
+% ============================================================================
+% RÉFÉRENCES BIBLIOGRAPHIQUES
+% ============================================================================
+\section*{Références bibliographiques}
+\addcontentsline{toc}{section}{Références bibliographiques}
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
+  \item Lu et al. (soumission ICLR 2020, OpenReview \code{BJe1334YDH}), \emph{A Learning-Based Iterative Method for Solving Vehicle Routing Problems}.
+  \item Jakob Kallestad (Université de Bergen, septembre 2021), \emph{Developing an Intelligent Hyperheuristic for Combinatorial Optimization Problems using Deep Reinforcement Learning}.
+  \item Paulo Roberto de O. da Costa, Jason Rhuggenaath, Yingqian Zhang, Alp Akcay (ACML 2020, \code{arXiv:2004.01608}), \emph{Learning 2-opt Heuristics for the Traveling Salesman Problem via Deep Reinforcement Learning}.
+  \item Fabio Pardo, Arash Tavakoli, Vitaly Levdik, Petar Kormushev (\code{arXiv:1712.00378}), \emph{Time Limits in Reinforcement Learning}.
+  \item Kool, van Hoof et Welling (2019), \emph{Attention, Learn to Solve Routing Problems!}.
+  \item Kwon et al. (2020), \emph{POMO: Policy Optimization with Multiple Optima for Reinforcement Learning}.
+  \item Schulman et al. (2017), \emph{Proximal Policy Optimization Algorithms}.
+\end{enumerate}
+
+% ============================================================================
+% ANNEXE TECHNIQUE
+% ============================================================================
+\clearpage
+\appendix
+\section{Annexe technique : reproductibilité et vérification logicielle}
+
+\subsection{Architecture du dépôt}
+
+\begin{sloppypar}
+Toutes les expériences ont été exécutées sur CPU sans GPU avec des dépendances épinglées dans \file{requirements.txt} (\code{numpy==1.26.4}, \code{gymnasium==0.29.1}, \code{torch==2.3.1+cpu}, \code{stable-baselines3==2.3.2}, \code{sb3-contrib==2.3.0}, \code{ortools==9.10.4067}, \code{scipy==1.13.1}, \code{pandas==2.2.2}, \code{matplotlib==3.9.0}). Le Tableau~\ref{tab:modules} recense l'organisation des modules et scripts.
+\end{sloppypar}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Modules et scripts principaux du dépôt.}
+\label{tab:modules}
+\begin{tabularx}{\linewidth}{@{}p{5.5cm} X@{}}
+\toprule
+\textbf{Fichier} & \textbf{Rôle} \\
+\midrule
+\file{configs/experiment.toml} & Graines disjointes, budget ($200$), hyperparamètres et bootstrap. \\[2pt]
+\file{tsp_rl/instances.py} & Génération $[0,1]^2$, matrice euclidienne et départ plus proche voisin. \\[2pt]
+\file{tsp_rl/operators.py} & Voisinages vectorisés \code{2opt}, \code{relocate}, \code{swap}, gains exacts et application. \\[2pt]
+\file{tsp_rl/environment.py} & Environnement partagé \code{TSPEnv} ($8$ descripteurs, $200$ pas terminaux). \\[2pt]
+\file{tsp_rl/baselines.py} & Politiques \code{TwoOptPolicy}, \code{RandomPolicy}, \code{VNDPolicy}, \code{PositionRandomPolicy}. \\[2pt]
+\file{tsp_rl/reference.py} & Solveur OR-Tools déterministe (\code{solution_limit = 1000}) et cache SHA-256. \\[2pt]
+\file{tsp_rl/position_env.py} & Environnement \code{PositionTSPEnv} ($4\,850$ paires masquées, 1 coup/pas). \\[2pt]
+\file{tsp_rl/position_policy.py} & Architecture \code{PairwisePositionPolicy} pour \code{MaskablePPO}. \\[2pt]
+\file{scripts/train.py} & Entraînement monocœur (\code{dqn}, \code{ppo}, \code{position_ppo}) et sélection sur validation. \\[2pt]
+\file{scripts/evaluate.py} & Évaluation complète sur validation/test (1 ligne par instance et itération). \\[2pt]
+\file{scripts/make_report_assets.py} & Vérification des CSV, bootstrap apparié, tableaux et graphiques. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Vérification automatisée}
+
+L'exécution de \code{pytest -q} valide l'ensemble des $38$ tests unitaires et d'intégration couvrant :
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \file{tests/test_operators.py} : concordance exacte des voisinages vectorisés et de \code{move_gain} avec l'énumération brute ;
+  \item \file{tests/test_environment.py} et \file{tests/test_position_env.py} : invariants d'horizon, télescopage des récompenses, rejet des coordonnées non finies et reproductibilité par graine dans \code{TSPEnv} et \code{PositionTSPEnv} ;
+  \item \file{tests/test_evaluation.py} : équité des conditions de départ, déterminisme d'OR-Tools et évaluations multi-graines ;
+  \item \file{tests/test_training.py} : conformité des hyperparamètres et des sauvegardes et rechargements de modèles ;
+  \item \file{tests/test_report_assets.py} : validation d'intégrité des CSV et génération des résumés et figures.
+\end{itemize}
+Les vérifications statiques (\code{ruff check .} et \code{ruff format --check .}) passent sans avertissement sur l'ensemble des fichiers Python.
+
+\end{document}

@@ -1,7 +1,7 @@
 # RL operator selection vs. local search on TSP
 
 Complete implementation of the TSP operator-selection study and extensions in
-[SPECIFICATION.md](SPECIFICATION.md) and [PLAN.md](PLAN.md).
+[SPECIFICATION.md](SPECIFICATION.md) and [Sujets de projet_Siq.pdf](Sujets%20de%20projet_Siq.pdf).
 
 - **Operator selection (`TSPEnv`):** All operator-selection methods (`2opt`,
   `random`, `vnd`, `dqn`, `ppo`) share one Gymnasium environment. One iteration
@@ -19,9 +19,11 @@ Complete implementation of the TSP operator-selection study and extensions in
   compares `MaskablePPO` (`PairwisePositionPolicy`) against a matching 5-seed
   single-move random control (`position_random`).
 
-The full 7-part report covering baselines, 5-seed Random, DQN, PPO, and
-Position-PPO is in [report/report.md](report/report.md). No team week plan or
-roles were supplied; Section 3 contains a `[TEAM TODO]` placeholder table.
+The full 7-part French report (LaTeX + compiled PDF) covering baselines, 5-seed
+Random, DQN, PPO, and Position-PPO is in [report/rapport.pdf](report/rapport.pdf)
+([report/rapport.tex](report/rapport.tex)), alongside the earlier English draft in
+[report/report.md](report/report.md). Section 3 (team week plan and roles) is
+intentionally left empty to be filled in by the team.
 
 ## Setup
 
@@ -102,7 +104,7 @@ Measured CPU timings on this laptop:
   ~19 seconds per seed on test evaluation.
 - Position-PPO (`max_size=50`): ~384–501 seconds pure training (+ ~21–22 seconds
   validation) per seed; ~44 seconds per seed on test evaluation.
-- `make_report_assets`: ~11 seconds to regenerate all CSV summaries and 7 PNG figures.
+- `make_report_assets`: ~12 seconds to regenerate all 12 CSV summaries and 9 PNG figures.
 
 `evaluate.py` writes one row per instance and iteration with the coordinate
 hash, starting and current (or best-seen) tour length, gap to OR-Tools,
@@ -171,8 +173,10 @@ position-selection suite separate from operator-selection hypothesis tests.
   candidate `(op, i, j)` pairs via node-pair projections plus `cdist` edge
   distances (achieving `4.342%` on seed-101 validation vs. `17.803%` for flat
   `MlpPolicy`).
-- **Report & organization:** English Markdown in [report/report.md](report/report.md),
-  with a `[TEAM TODO]` placeholder in Section 3 for the unprovided week plan and roles.
+- **Report & organization:** French LaTeX/PDF report in
+  [report/rapport.pdf](report/rapport.pdf) ([report/rapport.tex](report/rapport.tex))
+  and English Markdown in [report/report.md](report/report.md), with Section 3
+  left empty for the team's week plan and roles.
 
 ## Pilot observations (validation only)
 
