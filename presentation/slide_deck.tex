@@ -1,0 +1,66 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+% With pdfLaTeX, babel-french otherwise adds a space before every : ; ! ?, even
+% inside identifiers (arXiv:1712.00378) and English titles; with this setting it
+% only fixes the spaces we type. Caption names stay upright, as in the report.
+\frenchsetup{AutoSpacePunctuation=false, SmallCapsFigTabCaptions=false}
+
+\usetheme{moloch}
+% Pure white instead of moloch's black!2, so that the logo and the matplotlib
+% figures, both saved on white, show no visible box.
+\molochcolors{normal text bg=white}
+
+\setbeamertemplate{page number in head/foot}[appendixframenumber]
+\setbeamertemplate{section in toc}[sections numbered]
+% French typographic convention "Figure 1 – ...", as advised by the babel-french manual.
+\setbeamertemplate{caption label separator}[endash]
+% Numbered labels matching \cite, instead of beamer's default article icon.
+\setbeamertemplate{bibliography item}[text]
+
+% allowframebreaks appends \translate{(cont.)} to frame titles, which hyperref
+% cannot put in PDF bookmarks; keep only the translated text there.
+\pdfstringdefDisableCommands{\def\translate#1{#1}}
+
+\usepackage{booktabs}
+\usepackage[semibold,light]{FiraSans}
+\usepackage{FiraMono}
+
+% babel-french makes ; : ! ? active, which breaks TikZ syntax inside frames.
+\usetikzlibrary{babel}
+
+\graphicspath{{figures/}}
+
+% Explicit breaks keep each noun phrase on one line; PDF metadata gets spaces.
+\title{Combiner l'apprentissage par renforcement\texorpdfstring{\\}{ }%
+  et la recherche locale\texorpdfstring{\\}{ }%
+  sur le problème du voyageur de commerce}
+\subtitle{Projet de recherche et d'expérimentation~--- Sujet~11}
+\author{Mohamed El Amine Kherroubi \and Mounir Sofiane Mostefai \and Ouail Chabane}
+\institute{École Nationale Supérieure d'Informatique (ESI, ex-INI), 3CS-SIQ}
+\date{13~décembre 2026}
+\titlegraphic{\includegraphics[height=1.2cm]{esi_logo}}
+
+\begin{document}
+
+\maketitle
+
+\begin{frame}{Plan}
+  \tableofcontents
+\end{frame}
+
+\begin{frame}[standout]
+  Merci ! Questions ?
+\end{frame}
+
+\appendix
+
+\begin{frame}[allowframebreaks]{Références}
+  % Lists every reference of the report until the slides cite them with \cite.
+  \nocite{*}
+  \bibliographystyle{plain-fr}
+  \bibliography{references}
+\end{frame}
+
+\end{document}
