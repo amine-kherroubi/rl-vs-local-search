@@ -47,6 +47,7 @@ def _load_and_validate(inputs: list[Path], config: dict) -> pd.DataFrame:
         "method",
         "iteration",
         "starting_length",
+        "length",
         "reference_length",
         "gap_percent",
     ]
@@ -158,22 +159,33 @@ def _plot_convergence(
     output_dir: Path,
     stem: str,
     early_limit: int | None = None,
+    metric: str = "gap_percent",
+    ylabel: str = "Mean gap (%)",
+    show_bounds: bool = False,
 ) -> None:
     sub = data.loc[data["method"].isin(methods)]
     if sub.empty:
         return
-    curves = sub.groupby(["size", "method", "iteration"], as_index=False)[
-        "gap_percent"
-    ].mean()
+    curves = sub.groupby(["size", "method", "iteration"], as_index=False)[metric].mean()
     figure, axes = plt.subplots(1, len(sizes), figsize=(15, 4))
     for axis, size in zip(np.atleast_1d(axes), sizes, strict=True):
+        size_data = sub.loc[sub["size"] == size]
         size_part = curves.loc[curves["size"] == size]
+        if show_bounds and not size_data.empty:
+            start_mean = float(size_data["starting_length"].mean())
+            ref_mean = float(size_data["reference_length"].mean())
+            axis.axhline(
+                start_mean, color="0.45", linestyle=":", linewidth=1.2, label="nn_start"
+            )
+            axis.axhline(
+                ref_mean, color="0.15", linestyle="--", linewidth=1.2, label="or_tools"
+            )
         for method in methods:
             group = size_part.loc[size_part["method"] == method]
             if not group.empty:
-                axis.plot(group["iteration"], group["gap_percent"], label=method)
-        axis.set(title=f"{size} cities", xlabel="Iteration", ylabel="Mean gap (%)")
-        axis.legend()
+                axis.plot(group["iteration"], group[metric], label=method)
+        axis.set(title=f"{size} cities", xlabel="Iteration", ylabel=ylabel)
+        axis.legend(fontsize=8)
     figure.tight_layout()
     figure.savefig(output_dir / f"{stem}.png", dpi=150)
     if early_limit is not None:
@@ -181,6 +193,65 @@ def _plot_convergence(
             axis.set_xlim(0, min(early_limit, budget))
         figure.savefig(output_dir / f"{stem}_early.png", dpi=150)
     plt.close(figure)
+
+
+def _write_length_summary(data: pd.DataFrame, budget: int, output_dir: Path) -> None:
+    """Summarize raw tour-length progression from NN start to the final step."""
+    checkpoints = [step for step in (1, 10, 20, 50) if step < budget]
+    final_rows = data.loc[data["iteration"] == budget]
+    per_instance_final = final_rows.groupby(
+        ["size", "instance", "method"], as_index=False
+    ).agg(
+        starting_length=("starting_length", "mean"),
+        reference_length=("reference_length", "mean"),
+        final_length=("length", "mean"),
+    )
+    step_frames = {}
+    for step in checkpoints:
+        step_df = data.loc[data["iteration"] == step]
+        step_frames[step] = (
+            step_df.groupby(["size", "instance", "method"])["length"]
+            .mean()
+            .groupby(["size", "method"])
+            .mean()
+        )
+    rows = []
+    for (size, method), group in per_instance_final.groupby(["size", "method"]):
+        start_mean = float(group["starting_length"].mean())
+        final_mean = float(group["final_length"].mean())
+        reduction = start_mean - final_mean
+        row = {
+            "suite": "position" if method in POSITION_METHODS else "operator",
+            "size": size,
+            "method": method,
+            "mean_starting_length": start_mean,
+            "mean_reference_length": float(group["reference_length"].mean()),
+        }
+        for step in checkpoints:
+            row[f"length_step_{step}"] = float(step_frames[step].loc[(size, method)])
+        row["mean_final_length"] = final_mean
+        row["mean_reduction"] = reduction
+        row["mean_reduction_percent"] = 100.0 * reduction / start_mean
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(output_dir / "length_summary.csv", index=False)
+
+
+def _write_operator_applied_summary(data: pd.DataFrame, output_dir: Path) -> None:
+    """Compare total operator selections with actually applied improving moves."""
+    rl_data = data.loc[data["method"].isin(RL_METHODS)].copy()
+    if rl_data.empty:
+        return
+    rl_data["applied_int"] = rl_data["applied"].astype(bool).astype(int)
+    grouped = rl_data.groupby(
+        ["method", "training_seed", "operator"], as_index=False
+    ).agg(
+        total_choices=("operator", "count"),
+        applied_choices=("applied_int", "sum"),
+    )
+    grouped["applied_rate_percent"] = (
+        100.0 * grouped["applied_choices"] / grouped["total_choices"]
+    )
+    grouped.to_csv(output_dir / "operator_applied_summary.csv", index=False)
 
 
 def _plot_operator_choices(data: pd.DataFrame, output_dir: Path) -> None:
@@ -419,6 +490,31 @@ def build_assets(
 
     _plot_operator_choices(data, output_dir)
     _plot_gap_vs_evaluations(summary_df, config["test_sizes"], output_dir)
+    _write_length_summary(data, config["budget"], output_dir)
+    _write_operator_applied_summary(data, output_dir)
+    _plot_convergence(
+        data,
+        OPERATOR_METHODS,
+        config["test_sizes"],
+        config["budget"],
+        output_dir,
+        "length_by_iteration",
+        early_limit=50,
+        metric="length",
+        ylabel="Mean tour length",
+        show_bounds=True,
+    )
+    _plot_convergence(
+        data,
+        POSITION_METHODS,
+        config["test_sizes"],
+        config["budget"],
+        output_dir,
+        "position_length_by_iteration",
+        metric="length",
+        ylabel="Mean tour length",
+        show_bounds=True,
+    )
 
 
 def main() -> None:

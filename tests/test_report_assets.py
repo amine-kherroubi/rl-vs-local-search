@@ -31,6 +31,7 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
                     "training_seed": seed,
                     "iteration": iteration,
                     "starting_length": 10.0,
+                    "length": 9.0 * (1.0 + gap / 100.0),
                     "reference_length": 9.0,
                     "gap_percent": gap,
                     "elapsed_seconds": 0.1,
@@ -72,6 +73,14 @@ def test_paired_comparisons_and_incomplete_data(tmp_path):
     assert resources.loc[resources["method"] == "dqn", "mean_training_seconds"].iloc[
         0
     ] == pytest.approx(15.0)
+    length_summary = pd.read_csv(output / "length_summary.csv")
+    assert length_summary.loc[
+        length_summary["method"] == "dqn", "mean_final_length"
+    ].iloc[0] == pytest.approx(9.0 * 1.12)
+    applied_summary = pd.read_csv(output / "operator_applied_summary.csv")
+    assert (applied_summary["applied_choices"] == 0).all()
+    assert (output / "length_by_iteration.png").exists()
+    assert (output / "length_by_iteration_early.png").exists()
     with pytest.raises(ValueError, match="Incomplete DQN seed"):
         build_assets(
             [input_path], output, {**config, "training_seeds": [1, 2, 3]}, training_dir
@@ -123,6 +132,7 @@ def test_multi_seed_random_replaces_legacy_and_separates_position_suite(tmp_path
                     "training_seed": seed if seed >= 0 else "",
                     "iteration": iteration,
                     "starting_length": 10.0,
+                    "length": 9.0 * (1.0 + gap / 100.0),
                     "reference_length": 9.0,
                     "gap_percent": gap,
                     "elapsed_seconds": 0.1,
@@ -173,4 +183,5 @@ def test_multi_seed_random_replaces_legacy_and_separates_position_suite(tmp_path
         0
     ] == pytest.approx(-8.0)
     assert (output / "position_gap_by_iteration.png").exists()
+    assert (output / "position_length_by_iteration.png").exists()
     assert (output / "gap_vs_evaluations.png").exists()
