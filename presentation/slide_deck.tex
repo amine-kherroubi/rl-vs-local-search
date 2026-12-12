@@ -161,11 +161,12 @@
 % legend, or a remark.
 \newcommand{\slidenote}[1]{{\centering\scriptsize\color{muted}#1\par}}
 
-% A wide plot, centred, its height capped at a fraction #1 of the text height
-% so that it leaves room for the text around it.
-\newcommand{\slidefigure}[2]{%
+% A wide plot, centred, its height capped at a fraction #2 of the text height
+% so that it leaves room for the text around it. The optional argument adds
+% graphicx keys, such as a crop.
+\newcommand{\slidefigure}[3][]{%
   \begin{center}
-    \includegraphics[width=\linewidth, height=#1\textheight, keepaspectratio]{#2}
+    \includegraphics[#1, width=\linewidth, height=#2\textheight, keepaspectratio]{#3}
   \end{center}%
 }
 
@@ -173,7 +174,7 @@
 % after it, and wrapped lines aligned with the start of the text.
 \newcommand{\refentry}[2]{%
   \par\noindent\hangindent=2.4em\hangafter=1%
-  \makebox[2.4em][l]{\color{muted}[#1]}#2\par\vspace{0.2cm}}
+  \makebox[2.4em][l]{\color{muted}[#1]}#2\par\vspace{0.15cm}}
 
 % Names used on many slides; \mbox keeps each one on a single line.
 \newcommand{\opdeuxopt}{\mbox{2-opt}}
@@ -342,9 +343,9 @@
   \item \textbf{Problématique} (3 diapositives)
   \item \textbf{Modélisation} (2 diapositives)
   \item \textbf{Protocole expérimental} (2 diapositives)
-  \item \textbf{Résultats} (3 diapositives)
+  \item \textbf{Résultats} (4 diapositives)
   \item \textbf{Analyse} (3 diapositives)
-  \item \textbf{Extension avancée} (6 diapositives)
+  \item \textbf{Extension avancée} (3 diapositives)
   \item \textbf{Limites et conclusion} (3 diapositives)
   \item \textbf{Références} (1 diapositive)
 \end{enumerate}
@@ -393,7 +394,7 @@
 
 \begin{itemize}
   \item Un opérateur applique son \textbf{meilleur coup} : celui de tout son \emph{voisinage} qui raccourcit le
-    plus
+    plus la tournée
 \end{itemize}
 
 \end{frame}
@@ -438,7 +439,7 @@ classique, à nombre d'itérations égal ?\fg{}
 \sublabel{Règle de décision, fixée avant l'expérience}
 \begin{itemize}
   \item Pour chaque taille $n \in \{20, 35, 50\}$ : intervalle de confiance (IC) à 95\,\% de la différence
-    moyenne d'écart (agent $-$ \opdeuxopt{} ou hasard), appariée par instance, par bootstrap (10\,000 tirages)
+    moyenne d'écart (agent $-$ \opdeuxopt{} ou hasard), par bootstrap
   \item Agent moyenné sur ses 5~graines ; l'hypothèse est \textbf{validée si tout l'IC est sous 0}
 \end{itemize}
 
@@ -459,9 +460,9 @@ classique, à nombre d'itérations égal ?\fg{}
 \vspace{0.35cm}
 
 \begin{itemize}
-  \item \textbf{Départ} : la tournée du plus proche voisin, construite depuis la ville 0
-  \item \textbf{Meilleur coup non améliorant} (gain $\le 10^{-9}$) : la tournée ne change pas, comme en
-    recherche locale classique, mais l'itération est consommée
+  \item \textbf{Départ} : la tournée du plus proche voisin
+  \item \textbf{Meilleur coup non améliorant} : la tournée ne change pas, comme en recherche locale
+    classique, mais l'itération est consommée
   \item \textbf{Fin} : après exactement $T = 200$ itérations, pour toutes les méthodes
 \end{itemize}
 
@@ -476,10 +477,10 @@ classique, à nombre d'itérations égal ?\fg{}
 \midrule
 État (8 valeurs) & $L_t / L_0$ : longueur relative & Même échelle de 20 à 50 villes \\
  & Pour chaque opérateur : dernier gain obtenu et gain des 10 dernières itérations, divisés par $L_0$ & Montre
-quels opérateurs améliorent encore ; Lu et al.~[4] et Kallestad~[5] mettent aussi les actions récentes et
+quels opérateurs sont encore utiles ; Lu et al.~[4] et Kallestad~[5] mettent aussi les actions récentes et
 leurs effets dans l'état \\
- & Budget restant $(T - t)/T$ ; la 200\textsuperscript{e} itération est un état terminal & Durée fixe : sans
-le temps restant, l'état n'est pas markovien~[6] \\
+ & Budget restant $(T - t)/T$ & Durée fixe : sans
+le budget restant, l'état n'est pas markovien~[6] \\
 \midrule
 Action & \opdeuxopt{}, \oprelocate{} ou \opswap{}, appliqué à son meilleur coup & Le choix que le sujet
 demande d'apprendre \\
@@ -495,7 +496,7 @@ fini~[6] \\
 
 % ==================================================================
 % PART 3: the protocol: one environment, three instance sets, the
-% reference, the seeds, and the five methods. Source: [7] for PPO.
+% reference, the seeds, and the five methods. Sources: [7] for DQN, [8] for PPO.
 % ==================================================================
 \section{Protocole expérimental}
 % ==================================================================
@@ -503,8 +504,7 @@ fini~[6] \\
 \begin{frame}{Une comparaison équitable}
 
 \begin{itemize}
-  \item \textbf{Un seul environnement} pour les cinq méthodes : mêmes instances, départ et budget
-  \item Écrit avec Gymnasium ; opérateurs en NumPy, testés contre une énumération exhaustive
+  \item \textbf{Un seul environnement} pour les cinq méthodes : instances, départ et budget communs
   \item Villes tirées uniformément dans le carré $[0,1]^2$, en trois jeux d'instances disjoints :
 \end{itemize}
 
@@ -525,9 +525,8 @@ Test & 300 : 100 par taille $n \in \{20, 35, 50\}$ & évaluation finale seulemen
 \vspace{0.35cm}
 
 \begin{itemize}
-  \item \textbf{Référence} : OR-Tools, \texttt{PATH\_CHEAPEST\_ARC} puis recherche locale guidée, jusqu'à
-    1\,000 solutions
-  \item \textbf{Graines fixées} pour les instances, les agents (101, 202, 303, 404, 505) et le bootstrap
+  \item \textbf{Référence} : OR-Tools, avec recherche locale guidée
+  \item \textbf{Graines fixées} pour les instances, les agents et le bootstrap
 \end{itemize}
 
 \end{frame}
@@ -543,8 +542,8 @@ Test & 300 : 100 par taille $n \in \{20, 35, 50\}$ & évaluation finale seulemen
 Aléatoire & tiré uniformément parmi les trois & 5 \\
 VND & \opdeuxopt{} jusqu'à un échec, puis \oprelocate{}, puis \opswap{} ; retour à \opdeuxopt{} après chaque
 amélioration & --- \\
-DQN & celui de plus grande valeur $Q$ estimée & 5 \\
-PPO~[7] & le plus probable selon la politique apprise & 5 \\
+DQN~[7] & celui de plus grande valeur $Q$ estimée & 5 \\
+PPO~[8] & le plus probable selon la politique apprise & 5 \\
 \bottomrule
 \end{tabular}
 \end{slidetable}
@@ -553,17 +552,15 @@ PPO~[7] & le plus probable selon la politique apprise & 5 \\
 
 \begin{itemize}
   \item VND (\emph{Variable Neighborhood Descent}) : règle classique, sans apprentissage
-  \item DQN et PPO : Stable-Baselines3, MLP par défaut, 100\,000 pas par graine (500 épisodes), un cœur de
-    CPU ; validation tous les 10\,000 pas, où l'on garde le modèle de plus faible écart
-  \item PPO : coefficient d'entropie 0,01, choisi en validation ; avec 0, le pilote choisissait toujours
-    \opdeuxopt{}
+  \item DQN et PPO : 100\,000 pas d'entraînement par graine ; on garde le modèle de plus faible écart en
+    validation
 \end{itemize}
 
 \end{frame}
 
 % ==================================================================
-% PART 4: results on the test instances: final gaps, hypothesis tests, and
-% the gap over the 200 iterations.
+% PART 4: results on the test instances: final gaps, hypothesis tests, the
+% gap over the 200 iterations, and the computing cost.
 % ==================================================================
 \section{Résultats}
 % ==================================================================
@@ -635,8 +632,8 @@ favorise l'agent. \verdictoui{} : IC entièrement sous 0.}
 
 \vspace{0.25cm}
 
-\slidenote{Le hasard n'a été moyenné sur 5~graines qu'après une première évaluation sur le test. Avec un
-seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ; $+0{,}24$]).}
+\slidenote{Aléatoire n'a été moyenné sur 5~graines qu'après une première évaluation sur le jeu de test ; avec un
+seul tirage par instance, H2 n'était pas validée à 35~villes.}
 
 \end{frame}
 
@@ -651,7 +648,43 @@ seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ;
 \begin{itemize}
   \item En moyenne, \opdeuxopt{}, Aléatoire, VND et DQN obtiennent plus de 97\,\% de leur baisse de longueur
     dans les 20 premières itérations
-  \item PPO reste longtemps sur un palier, puis baisse tard, vers les itérations 85--110 et 150--170
+  \item La courbe de PPO stagne longtemps, puis baisse vers les itérations 85--110 et 150--170
+\end{itemize}
+
+\end{frame}
+
+% The times come from two runs of the evaluation: 2-opt, VND, and DQN from
+% the first; Aléatoire (5 seeds) and PPO from the second, marked with a dagger.
+% Ratios are taken only within one run. Training times are totals (learning
+% plus validation); the backup slides split them.
+\begin{frame}{Coût de calcul des cinq méthodes}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Méthode} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{par graine (s)} \\
+\midrule
+\opdeuxopt{} & 34\,000 & 235\,000 & 13,9 & 18,3 & --- \\
+Aléatoire$^\dagger$ & 47\,942 & 319\,884 & 29,2 & 58,2 & --- \\
+VND & 38\,114 & 246\,736 & 27,2 & 53,6 & --- \\
+DQN & 50\,526 & 348\,272 & 35,4 & 52,2 & 73 \\
+PPO$^\dagger$ & 49\,447 & 331\,706 & 48,1 & 62,6 & 86 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Instances de test : coups en moyenne, temps en médiane ; entraînement : durée totale, moyenne des
+5~graines. $^\dagger$Seconde série de mesures : temps comparables entre eux seulement.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item Par épisode, DQN prend 2,5 à 2,9 fois le temps de \opdeuxopt{}
+  \item L'entraînement de DQN et de PPO prend en moyenne moins d'une minute et demie par graine
 \end{itemize}
 
 \end{frame}
@@ -665,19 +698,20 @@ seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ;
 
 \begin{frame}{DQN apprend une règle proche de VND, sans la dépasser}
 
-\slidefigure{0.4}{operator_choices}
+% The third panel (position_ppo) belongs to the extension, presented later, so
+% it is cropped. The PNG is 18 in wide (150 dpi, three panels of about 6 in);
+% the cut, 11.97 in from the left, falls in the margin between the second and
+% third panels.
+\slidefigure[trim=0 0 6.03in 0, clip]{0.4}{operator_choices}
 
-\slidenote{Part de chaque opérateur parmi les choix, itérations sans effet comprises ;
-\texttt{position\_ppo} : extension avancée.}
+\slidenote{Part de chaque opérateur parmi les choix sur les instances de test, itérations sans effet comprises.}
 
 \vspace{0.35cm}
 
 \begin{itemize}
-  \item Comme VND, DQN choisit d'abord \opdeuxopt{}, puis surtout \oprelocate{}, jusqu'à l'itération 110
-    environ
+  \item DQN suit l'ordre de VND : d'abord \opdeuxopt{}, puis \oprelocate{}
   \item Coups appliqués par DQN : 81,5\,\% de \opdeuxopt{}, 17,9\,\% de \oprelocate{} et 0,7\,\% de \opswap{}
-  \item VND reste meilleure que DQN à 20 et 35 villes (IC à 95\,\% au-dessus de 0), sans différence
-    significative à 50 villes
+  \item VND reste meilleure que DQN à 20 et 35 villes, pas significativement à 50
 \end{itemize}
 
 \end{frame}
@@ -706,10 +740,10 @@ seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ;
 \vspace{0.35cm}
 
 \begin{itemize}
-  \item Une graine approche le niveau de VND ; une autre n'applique que \opdeuxopt{} et obtient exactement ses
-    résultats ; trois s'appuient surtout sur \oprelocate{}
-  \item Sur un palier, seul le budget restant $(T-t)/T$ varie dans l'état, après 10 itérations sans gain
-  \item Le passage tardif à \opdeuxopt{} ne peut donc venir que du temps restant
+  \item Une graine approche le niveau de VND ; une autre n'applique que \opdeuxopt{} et en obtient exactement
+    les résultats ; trois s'appuient surtout sur \oprelocate{}
+  \item Ces trois graines passent tard à \opdeuxopt{} (figure précédente)
+  \item Juste avant, seul le budget restant varie dans l'état : il déclenche ce passage
 \end{itemize}
 
 \end{frame}
@@ -745,8 +779,9 @@ peut alors plus changer : médiane (maximum) sur les épisodes de test.}
 
 % ==================================================================
 % PART 6: the advanced extension of the subject, where the agent also
-% chooses the position of the move: formulation, policy, results, and the
-% computing cost of every method. Source: [3].
+% chooses the position of the move: formulation and policy, results with the
+% cost of a single-move iteration, and the gap over the iterations. Source: [3].
+% The details of the action, the state, and the policy are backup slides.
 % ==================================================================
 \section{Extension avancée}
 % ==================================================================
@@ -754,41 +789,20 @@ peut alors plus changer : médiane (maximum) sur les épisodes de test.}
 \begin{frame}{L'agent choisit l'opérateur et la position}
 
 \begin{itemize}
-  \item \textbf{Action} : (opérateur, $i$, $j$), soit 4\,850 actions ; un masque garde les coups valides pour
-    $n$ (720 à 20 villes, 4\,800 à 50)
-  \item \textbf{Suite séparée} : une itération évalue un seul coup, contre 170 à 2\,400 dans la suite
+  \item \textbf{Action} : un coup (opérateur, $i$, $j$) ; un masque écarte les coups invalides
+  \item \textbf{Étude séparée} : une itération évalue un seul coup, contre 170 à 2\,400 dans l'étude
     principale
-  \item Un coup n'est appliqué que s'il raccourcit la tournée ; rejeté, il reste masqué tant que la tournée
-    ne change pas
-  \item \textbf{État} (253 valeurs) : pour chacune des 50 positions de la tournée (complétée si $n < 50$),
-    coordonnées de la ville, longueurs de ses deux arêtes et indicateur de validité
-  \item L'état contient aussi $L_t/L_0$, $L^\star_t/L_0$ (meilleure longueur) et $(T-t)/T$
-  \item \textbf{Contrôle} : \positionalea{}, un coup valide tiré au hasard (5~graines)
+  \item Un coup n'est appliqué que s'il raccourcit la tournée
+  \item \textbf{État} : chaque position de la tournée (ville, longueurs de ses deux arêtes), plus la longueur
+    relative et le budget restant
+  \item \textbf{Politique} (\positionppo{}) : PPO qui note chaque coup selon ses deux positions et leur
+    distance, comme da Costa et al.~[3] pour les seuls coups \opdeuxopt{}
+  \item \textbf{Contrôle} : \positionalea{}, un coup valide tiré au hasard ; 5~graines par méthode
 \end{itemize}
 
 \end{frame}
 
-\begin{frame}{Une politique qui note chaque coup}
-
-\sublabel{MaskablePPO, 5~graines}
-\begin{itemize}
-  \item Un score par opérateur $o$ et par paire de positions $(i, j)$ :
-\end{itemize}
-\[
-  \ell_o(i, j) = \frac{q_o(h_i)^\top k_o(h_j)}{\sqrt{16}} + b_o + w_o\, d_{ij}
-\]
-\begin{itemize}
-  \item $h_i$ encode la position $i$ ; $q_o$ et $k_o$ sont des projections affines de dimension 16 ; $d_{ij}$
-    est la distance entre les deux villes
-  \item da Costa et al.~[3] apprennent à choisir des coups \opdeuxopt{} ; nous l'étendons aux trois
-    opérateurs
-  \item Pilote en validation (50\,000 pas) : un MLP standard fait 17,8\,\%, pire que le hasard (13,5\,\%) ;
-    cette politique fait 5,4\,\%
-\end{itemize}
-
-\end{frame}
-
-\begin{frame}{\positionppo{} bat nettement le hasard}
+\begin{frame}{\positionppo{} bat nettement \positionalea{}}
 
 \begin{slidetable}
 \begin{tabular}{@{}F{19}{4} N{27}{4} N{27}{4} N{27}{4}@{}}
@@ -798,14 +812,23 @@ peut alors plus changer : médiane (maximum) sur les épisodes de test.}
 \positionalea{} & 7,98 & 18,30 & 20,34 \\
 \positionppo{} & 1,69 & 4,61 & 7,00 \\
 Différence & $-6{,}29$ [$-7{,}22$ ; $-5{,}39$] \verdictoui & $-13{,}68$ [$-15{,}19$ ; $-12{,}30$] \verdictoui & $-13{,}34$ [$-14{,}35$ ; $-12{,}32$] \verdictoui \\
-Instances gagnées & 95 / 100 & 98 / 100 & 100 / 100 \\
+Instances gagnées & 95 sur 100 & 98 sur 100 & 100 sur 100 \\
 \bottomrule
 \end{tabular}
 \end{slidetable}
 
 \vspace{0.25cm}
 
-\slidenote{Écart en \%, différence en pp [IC à 95\,\%].}
+\slidenote{Écart moyen (\%) sur les instances de test ; différence en pp [IC à 95\,\%].}
+
+\vspace{0.35cm}
+
+% Both position methods were timed in the same run, so their times compare;
+% the full cost table is a backup slide.
+\begin{itemize}
+  \item Avec son réseau, \positionppo{} est 10 à 11 fois plus lent que \positionalea{}
+  \item Entraînement : environ 7 minutes par graine en moyenne
+\end{itemize}
 
 \end{frame}
 
@@ -813,75 +836,12 @@ Instances gagnées & 95 / 100 & 98 / 100 & 100 / 100 \\
 
 \slidefigure{0.45}{position_gap_by_iteration}
 
-\slidenote{Écart moyen à OR-Tools ; \texttt{position\_random} : \positionalea{}.}
+\slidenote{Écart moyen à OR-Tools sur les instances de test ; \texttt{position\_random} : \positionalea{}.}
 
 \vspace{0.35cm}
 
 \begin{itemize}
   \item Ici, le budget compte : l'écart de \positionppo{} baisse encore à la fin des 200 itérations
-\end{itemize}
-
-\end{frame}
-
-\begin{frame}{Coût de calcul de la suite principale}
-
-\begin{slidetable}[1.1]
-\begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
-\toprule
- & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-\textbf{Méthode} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{par graine (s)} \\
-\midrule
-\opdeuxopt{} & 34\,000 & 235\,000 & 13,9 & 18,3 & --- \\
-Aléatoire & 47\,942 & 319\,884 & 29,2 & 58,2 & --- \\
-VND & 38\,114 & 246\,736 & 27,2 & 53,6 & --- \\
-DQN & 50\,526 & 348\,272 & 35,4 & 52,2 & 73\textsuperscript{*} \\
-PPO & 49\,447 & 331\,706 & 48,1 & 62,6 & 67 + 20 \\
-\bottomrule
-\end{tabular}
-\end{slidetable}
-
-\vspace{0.25cm}
-
-\slidenote{Sur les instances de test : coups en moyenne, temps en médiane (un cœur de CPU). Entraînement :
-moyenne des 5~graines, apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.}
-
-\vspace{0.35cm}
-
-\begin{itemize}
-  \item DQN et PPO prennent 2,5 à 3,5 fois le temps de \opdeuxopt{}, Aléatoire déjà 2,1 à 3,2 fois sans réseau
-  \item Une grande part du surcoût vient de \oprelocate{} et \opswap{}, plus lents en moyenne que \opdeuxopt{}
-\end{itemize}
-
-\end{frame}
-
-\begin{frame}{Coût de calcul de \positionppo{}}
-
-\begin{slidetable}[1.1]
-\begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
-\toprule
- & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-\textbf{Méthode} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{par graine (s)} \\
-\midrule
-\opdeuxopt{} & 34\,000 & 235\,000 & 13,9 & 18,3 & --- \\
-\midrule
-\positionalea{} & 200 & 200 & 14,0 & 12,8 & --- \\
-\positionppo{} & 200 & 200 & 141,7 & 133,8 & 414 + 21 \\
-\bottomrule
-\end{tabular}
-\end{slidetable}
-
-\vspace{0.25cm}
-
-\slidenote{Sur les instances de test : coups en moyenne, temps en médiane (un cœur de CPU). Entraînement :
-moyenne des 5~graines, apprentissage + validation.}
-
-\vspace{0.35cm}
-
-\begin{itemize}
-  \item \positionppo{} évalue 170 à 1\,175 fois moins de coups que \opdeuxopt{}, mais son réseau le rend 7 à
-    10 fois plus lent que \opdeuxopt{} par épisode (\positionalea{}, sans réseau : 12 à 14\,ms)
 \end{itemize}
 
 \end{frame}
@@ -904,7 +864,7 @@ moyenne des 5~graines, apprentissage + validation.}
     jusqu'à $-2{,}8$\,\% à 50 villes
   \item \textbf{Budget d'entraînement} : 100\,000 pas par graine, pour tenir sur un ordinateur portable ;
     l'instabilité de PPO n'est établie qu'à ce budget
-  \item \textbf{Temps mesurés} : ils dépendent de la machine
+  \item \textbf{Temps mesurés} : relevés en deux séries, ils dépendent de la machine
 \end{itemize}
 
 \end{frame}
@@ -913,14 +873,14 @@ moyenne des 5~graines, apprentissage + validation.}
 
 \begin{itemize}
   \item \textbf{Oui pour DQN} : à 200 itérations, DQN fait mieux que la recherche locale \opdeuxopt{} aux trois
-    tailles (H1), et mieux que le hasard (moyenné sur 5~graines) à 20 et 35 villes (H2)
+    tailles (H1), et mieux qu'Aléatoire (moyenné sur 5~graines) à 20 et 35 villes (H2)
   \item \textbf{Mais une règle simple fait au moins aussi bien} : DQN retrouve l'ordre de VND, \opdeuxopt{}
     puis \oprelocate{} ; VND, sans entraînement, est meilleure à 20 et 35 villes (pas de différence
     significative à 50)
   \item \textbf{PPO n'est pas fiable à ce budget} : son résultat dépend de la graine, et il ne valide aucune
     hypothèse
-  \item \textbf{Choisir aussi la position} : \positionppo{} bat nettement le hasard ($-6{,}3$ à
-    $-13{,}7$\,pp) avec un seul coup évalué par itération, mais reste partout derrière \opdeuxopt{}
+  \item \textbf{Choisir aussi la position} : \positionppo{} bat nettement \positionalea{} ($-6{,}3$
+    à $-13{,}7$\,pp) avec un seul coup évalué par itération, mais reste partout derrière \opdeuxopt{}
     (1,69\,\% contre 1,22\,\% à 20 villes)
 \end{itemize}
 
@@ -933,10 +893,9 @@ moyenne des 5~graines, apprentissage + validation.}
     gain, comme Lu et al.~[4], pour que le budget de 200 itérations serve
   \item \textbf{Signaler les échecs dans l'état} : un indicateur par opérateur, \og vient d'échouer sur la
     tournée courante\fg{}, pour éviter les itérations sans effet ; Kallestad~[5] utilise un indicateur proche
-  \item \textbf{Stabiliser PPO} : plus de pas d'entraînement, coefficient d'entropie décroissant, ou
-    pré-entraînement par imitation de VND
-  \item \textbf{Renforcer \positionppo{}} : un encodeur à attention~[2] à la place de la moyenne globale, et un
-    entraînement plus long
+  \item \textbf{Stabiliser PPO} : plus de pas d'entraînement, plus d'exploration au début, ou pré-entraînement
+    par imitation de VND
+  \item \textbf{Renforcer \positionppo{}} : un encodeur à attention~[2] et un entraînement plus long
   \item \textbf{Tester la généralisation} : instances TSPLIB, villes groupées, $n > 50$
 \end{itemize}
 
@@ -957,7 +916,8 @@ moyenne des 5~graines, apprentissage + validation.}
 \refentry{4}{H. Lu, X. Zhang, S. Yang. \emph{A Learning-Based Iterative Method for Solving Vehicle Routing Problems}. International Conference on Learning Representations (ICLR), 2020. OpenReview : BJe1334YDH.}
 \refentry{5}{J. Kallestad. \emph{Developing an Intelligent Hyperheuristic for Combinatorial Optimization Problems using Deep Reinforcement Learning}. Mémoire de master, University of Bergen, Department of Informatics, septembre 2021.}
 \refentry{6}{F. Pardo, A. Tavakoli, V. Levdik, P. Kormushev. \emph{Time Limits in Reinforcement Learning}. International Conference on Machine Learning (ICML), Proceedings of Machine Learning Research 80, 2018, pp. 4042--4051. arXiv:1712.00378.}
-\refentry{7}{J. Schulman, F. Wolski, P. Dhariwal, A. Radford, O. Klimov. \emph{Proximal Policy Optimization Algorithms}. arXiv:1707.06347, 2017.}
+\refentry{7}{V. Mnih et al. \emph{Human-level control through deep reinforcement learning}. Nature 518, 2015, pp. 529--533.}
+\refentry{8}{J. Schulman, F. Wolski, P. Dhariwal, A. Radford, O. Klimov. \emph{Proximal Policy Optimization Algorithms}. arXiv:1707.06347, 2017.}
 }
 
 \end{frame}
@@ -969,12 +929,31 @@ moyenne des 5~graines, apprentissage + validation.}
 % ==================================================================
 
 % ==================================================================
-% BACKUP 1: the agents' hyperparameters. Backup slides are shown only if
-% asked and are not counted in the page total.
+% BACKUP 1: the details of the protocol left out of the talk, and the
+% agents' hyperparameters. Backup slides are shown only if asked and are not
+% counted in the page total.
 % ==================================================================
 \appendix
 \section{Annexe : protocole expérimental}
 % ==================================================================
+
+\begin{frame}{Détails du protocole}
+
+\begin{itemize}
+  \item \textbf{Départ} : tournée du plus proche voisin, construite depuis la ville 0
+  \item \textbf{Coup non améliorant} : gain $\le 10^{-9}$
+  \item \textbf{Fin} : l'état à $t = T$ est terminal, et non tronqué, car le budget restant fait partie de
+    l'état~[6]
+  \item \textbf{Code} : environnement Gymnasium ; opérateurs en NumPy, vérifiés par énumération exhaustive
+  \item \textbf{Référence} : OR-Tools, \texttt{PATH\_CHEAPEST\_ARC} puis recherche locale guidée, jusqu'à
+    1\,000 solutions
+  \item \textbf{Graines des agents} : 101, 202, 303, 404 et 505
+  \item \textbf{Tests} : bootstrap apparié par instance, 10\,000 tirages
+  \item \textbf{Réglage de PPO} : coefficient d'entropie 0,01, choisi en validation ; avec 0, le pilote
+    choisissait toujours \opdeuxopt{}
+\end{itemize}
+
+\end{frame}
 
 \begin{frame}{Hyperparamètres des agents}
 
@@ -996,8 +975,8 @@ Validation & tous les 10\,000 pas & tous les 10\,000 pas & tous les 20\,000 pas 
 
 \vspace{0.25cm}
 
-\slidenote{Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py} et
-\texttt{tsp\_rl/position\_policy.py}.}
+\slidenote{Entraînement sur un cœur de CPU. Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py}
+et \texttt{tsp\_rl/position\_policy.py}.}
 
 \end{frame}
 
@@ -1025,7 +1004,44 @@ dimension 16 \\
 \end{frame}
 
 % ==================================================================
-% BACKUP 2: the results of each agent seed
+% BACKUP 2: the details of the advanced extension: action, state, and policy
+% ==================================================================
+\section{Annexe : extension avancée}
+% ==================================================================
+
+\begin{frame}{Extension avancée : action et état}
+
+\begin{itemize}
+  \item \textbf{Action} : (opérateur, $i$, $j$), soit 4\,850 actions ; le masque garde les coups valides pour
+    $n$ (720 à 20 villes, 4\,800 à 50)
+  \item Un coup rejeté reste masqué tant que la tournée ne change pas
+  \item \textbf{État} (253 valeurs) : pour chacune des 50 positions de la tournée (complétée si $n < 50$),
+    coordonnées de la ville, longueurs de ses deux arêtes et indicateur de validité
+  \item L'état contient aussi $L_t/L_0$, $L^\star_t/L_0$ (meilleure longueur) et $(T-t)/T$
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Extension avancée : politique}
+
+\sublabel{MaskablePPO, 5~graines}
+\begin{itemize}
+  \item Un score par opérateur $o$ et par paire de positions $(i, j)$ :
+\end{itemize}
+\[
+  \ell_o(i, j) = \frac{q_o(h_i)^\top k_o(h_j)}{\sqrt{16}} + b_o + w_o\, d_{ij}
+\]
+\begin{itemize}
+  \item $h_i$ encode la position $i$ ; $q_o$ et $k_o$ sont des projections affines de dimension 16 ; $d_{ij}$
+    est la distance entre les deux villes
+  \item Pilote en validation (50\,000 pas) : un MLP standard obtient 17,8\,\% d'écart, pire que
+    \positionalea{} (13,5\,\%) ; cette politique, 5,4\,\%
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% BACKUP 3: the results of each agent seed
 % ==================================================================
 \section{Annexe : résultats}
 % ==================================================================
@@ -1079,6 +1095,32 @@ apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.}
 
 \slidenote{Écarts en \%. Pas retenu : point de sauvegarde de plus faible écart en validation. Entraînement :
 apprentissage + validation.}
+
+\end{frame}
+
+% Its message is on the main slide that compares Position-PPO with its
+% random control; the 2-opt row gives the move counts of a full neighborhood.
+\begin{frame}{Coût de calcul de \positionppo{}}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Méthode} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{par graine (s)} \\
+\midrule
+\opdeuxopt{} & 34\,000 & 235\,000 & 13,9 & 18,3 & --- \\
+\midrule
+\positionalea{}$^\dagger$ & 200 & 200 & 14,0 & 12,8 & --- \\
+\positionppo{}$^\dagger$ & 200 & 200 & 141,7 & 133,8 & 414 + 21 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Instances de test : coups en moyenne, temps en médiane. $^\dagger$Seconde série de mesures : temps
+comparables entre eux seulement. Entraînement : moyenne des 5~graines, apprentissage + validation.}
 
 \end{frame}
 
