@@ -12,17 +12,17 @@
 % on white, show no visible box.
 \molochcolors{normal text bg=white}
 
+\usepackage[semibold,light]{FiraSans}
+\usepackage{FiraMono}
+\usepackage{microtype}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{ragged2e}
-\usepackage{microtype}
 \usepackage{etoolbox}
 \usepackage{pifont}
 \usepackage{appendixnumberbeamer} % backup slides are not counted in the page total
-\usepackage[semibold,light]{FiraSans}
-\usepackage{FiraMono}
 
 \usepackage{tikz}
 % babel-french makes ; : ! ? active at \begin{document}, and a frame reads its
@@ -34,70 +34,41 @@
 
 \graphicspath{{figures/}}
 
-% ragged-right paragraph column (avoids underfull boxes in narrow table cells)
+% Ragged-right paragraph column (avoids underfull boxes in narrow table cells).
 \newcolumntype{L}[1]{>{\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\arraybackslash}p{#1}}
-% full-width tables (not those inside a column): in a table of n columns framed
+% Full-width tables (not those inside a column): in a table of n columns framed
 % by @{}, F{share}{n} (text) and N{share}{n} (numbers) take share percent of the
 % text width left after the gaps, so shares adding up to 100 span exactly the
-% text width, from margin to margin
+% text width, from margin to margin.
 \newcommand{\sharewidth}[2]{\dimexpr(\textwidth-2\tabcolsep*(#2-1))*#1/100\relax}
 \newcolumntype{F}[2]{L{\sharewidth{#1}{#2}}}
 \newcolumntype{N}[2]{>{\RaggedLeft\arraybackslash}p{\sharewidth{#1}{#2}}}
 
-% moloch prints the page number through beamer's page number template, which
-% the footline below uses too; it shows n/N, and nothing on backup slides
-\setbeamertemplate{page number in head/foot}{
-  \insertframenumber/\inserttotalframenumber
-}
+% Moloch prints the page number through beamer's page number template, which
+% the footline below uses too; it shows n/N, and nothing on backup slides.
+\setbeamertemplate{page number in head/foot}{\insertframenumber/\inserttotalframenumber}
 \setbeamerfont{page number in head/foot}{size=\scriptsize}
 
-\setbeamersize{
-  text margin left=0.72cm,
-  text margin right=0.72cm
-}
+% Left and right margin of the text, also used by the footline.
+\newlength{\deckmargin}
+\setlength{\deckmargin}{0.72cm}
+\setbeamersize{text margin left=\deckmargin, text margin right=\deckmargin}
 
-% The deck's colours are moloch's beamer colours: its dark teal (text, and the
-% fill of its standout frame, used for the title and section frames), its
-% orange accent (alerted text and title separator), the muted colour of its
-% institute line, and the light tint of its filled blocks (10 % of the text
-% colour).
+% The deck's colours are moloch's beamer colours: accent is its orange (alerted
+% text; here also the rules and diagram outlines), accentdark the fill of its
+% standout frame (frame titles, sub-headings, title and section frames),
+% bodytext its text colour, muted the colour of its institute line, and
+% accentlight the light tint of its filled blocks (10% of the text colour).
 {\usebeamercolor{normal text}\usebeamercolor{alerted text}%
   \usebeamercolor{institute}\usebeamercolor{standout}}
 \colorlet{accent}{alerted text.fg}
 \colorlet{accentdark}{standout.bg}
 \colorlet{accentlight}{normal text.fg!10!normal text.bg}
-\colorlet{textgray}{normal text.fg}
+\colorlet{bodytext}{normal text.fg}
 \colorlet{muted}{institute.fg}
 
-\colorlet{titleblue}{standout.bg}
-
-% ------------------------------------------------------------------
-% Shared diagram style: every box, arrow and heading in the deck uses these.
-%   box   4 per row (2.8 cm)   xbox 2 per row (5.6 cm)
-% All boxes share one height (1.25 cm), font, corner radius and line width;
-% boxes in a row are spaced by `node distance` so gaps are always equal.
-% ------------------------------------------------------------------
-\tikzset{
-  >={Stealth[length=5.5pt,width=4.5pt]},
-  node distance=0.7cm,
-  box/.style={rectangle, rounded corners=3pt, draw=accent, line width=0.8pt,
-    fill=accentlight, text=textgray, font=\footnotesize, align=center,
-    inner sep=3pt, text width=2.8cm, minimum height=1.25cm},
-  xbox/.style={box, text width=5.6cm},
-  lab/.style={text width=2.8cm, align=center, font=\scriptsize,
-    text=textgray, inner sep=3pt},
-  flow/.style={->, thick, accent}
-}
-
-\setbeamercolor{frametitle}{
-  bg=white,
-  fg=accentdark
-}
-
-\setbeamerfont{frametitle}{
-  size=\large,
-  series=\bfseries
-}
+\setbeamercolor{frametitle}{fg=accentdark}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
 
 \defbeamertemplate{frametitle}{deck}{
   \vspace*{0.5cm}
@@ -105,19 +76,18 @@
   \usebeamercolor[fg]{frametitle}
   \insertframetitle
   \par
-  \vspace{3pt}
+  \vspace{0.1cm}
   {\color{accent}\rule{\textwidth}{1pt}}
-  \vspace{0.10cm}
+  \vspace{0.1cm}
 }
 
 \defbeamertemplate{footline}{deck}{%
   \begin{beamercolorbox}[wd=\paperwidth, sep=0pt]{footline}
-    \hspace*{0.72cm}%
+    \hspace*{\deckmargin}%
     \usebeamerfont{page number in head/foot}%
-    \usebeamertemplate*{frame footer}
     \hfill%
     \usebeamertemplate*{page number in head/foot}%
-    \hspace*{0.72cm}%
+    \hspace*{\deckmargin}%
     \vspace{0.7cm}%
   \end{beamercolorbox}%
 }
@@ -125,7 +95,7 @@
 \setbeamertemplate{frametitle}[deck]
 \setbeamertemplate{footline}[deck]
 
-% moloch leaves \appendix alone, so backup slides keep the frame title and
+% Moloch leaves \appendix alone, so backup slides keep the frame title and
 % footline above; this hook only removes their page number.
 \AtBeginDocument{%
   \apptocmd{\appendix}{%
@@ -133,83 +103,31 @@
   }{}{\errmessage{Cannot patch \string\appendix: backup slides would show a page number}}%
 }
 
-% beamer's \appendix names its PDF bookmark \translate{Appendix}, which
-% hyperref cannot put in a PDF string: keep only the word
+% Beamer's \appendix names its PDF bookmark \translate{Appendix}, which
+% hyperref cannot put in a PDF string: keep only the word.
 \pdfstringdefDisableCommands{\def\translate#1{#1}}
 
-\setbeamerfont{normal text}{
-  size=\small
-}
-
-\setbeamerfont{itemize/enumerate body}{
-  size=\small
-}
-
-\setbeamerfont{itemize/enumerate subbody}{
-  size=\footnotesize
-}
-
-\setlength{\parskip}{0pt}
-
-% list geometry in absolute units (no dependence on the current font size),
-% re-applied just before every itemize so all lists share the same bullet position
-\newcommand{\listgeometry}{%
-  \setlength{\leftmargini}{14.5pt}%
-  \setlength{\leftmarginii}{12.5pt}%
-  \setlength{\leftmarginiii}{11pt}%
-  \setlength{\labelsep}{5.5pt}%
-}
-\listgeometry
-\BeforeBeginEnvironment{itemize}{\listgeometry}
-
-\setbeamertemplate{itemize item}{
-  \scriptsize
-  \raise1.2pt\hbox{
-    \donotcoloroutermaths$\blacktriangleright$
-  }
-}
-
-\setbeamertemplate{itemize subitem}{
-  \scriptsize
-  \raise1.15pt\hbox{
-    \donotcoloroutermaths$\bullet$
-  }
-}
-
-\setbeamertemplate{enumerate item}{
-  \insertenumlabel.
-}
-
-\setlength{\itemsep}{0.25em}
-\setlength{\parsep}{0pt}
+% Lists are never nested in this deck, so only the first level is styled. The
+% bullet is beamer's default triangle, at a fixed size.
+\setbeamerfont{itemize/enumerate body}{size=\small}
+\setbeamertemplate{itemize item}{\scriptsize\raise1.2pt\hbox{\donotcoloroutermaths$\blacktriangleright$}}
+% List geometry in absolute units: the indent of the item text, and the gap
+% between a bullet (or number) and its text.
+\setlength{\leftmargini}{14.5pt}
+\setlength{\labelsep}{9.4pt}
+% Space above and below a center environment (plots, title and section
+% frames); every list sets its own.
 \setlength{\topsep}{0.15em}
 
-\setbeamerfont{title}{
-  size=\LARGE,
-  series=\bfseries
-}
-
-\setbeamerfont{subtitle}{
-  size=\large
-}
-
-\setbeamerfont{author}{
-  size=\normalsize
-}
-
-\setbeamerfont{date}{
-  size=\footnotesize
-}
-
-\setbeamerfont{section title}{
-  size=\Large,
-  series=\bfseries
-}
+\setbeamerfont{title}{size=\LARGE, series=\bfseries}
+\setbeamerfont{subtitle}{size=\large}
+\setbeamerfont{author}{size=\normalsize}
+\setbeamerfont{date}{size=\footnotesize}
+\setbeamerfont{section title}{size=\Large, series=\bfseries}
 
 \AtBeginSection[]{
   {
-    \setbeamertemplate{page number in head/foot}{}
-    \setbeamercolor{background canvas}{bg=titleblue}
+    \setbeamercolor{background canvas}{bg=accentdark}
     \begin{frame}[plain]
       \vfill
       \begin{center}
@@ -219,29 +137,43 @@
 
         \vspace{0.22cm}
 
-        {\color{accent}\rule{0.18\textwidth}{1.1pt}}
+        {\color{accent}\rule{0.18\textwidth}{1pt}}
       \end{center}
       \vfill
     \end{frame}
   }
 }
 
-% sub-heading inside a slide (one style for every label)
+% Building blocks of a slide. Between two independent blocks the deck leaves
+% \vspace{0.35cm}; between a block and what belongs to it (a note, a legend, or
+% a table that an item introduces) it leaves \vspace{0.25cm}.
+
+% Sub-heading inside a slide (one style for every label).
 \newcommand{\sublabel}[1]{{\color{accentdark}\textbf{#1}}\par\vspace{0.15cm}}
 
-% one entry of a reference slide: the number at the left margin, the text
-% after it, and wrapped lines aligned with the start of the text
-\newcommand{\refentry}[2]{%
-  \par\noindent\hangindent=2.4em\hangafter=1%
-  \makebox[2.4em][l]{\color{muted}[#1]}#2\par\vspace{0.2cm}}
+% A centred table in footnote size; the optional argument is the row spacing
+% (\arraystretch), 1.2 unless given.
+\newenvironment{slidetable}[1][1.2]{%
+  \par\centering\footnotesize\renewcommand{\arraystretch}{#1}%
+}{\par}
 
-% a wide figure, centred, its height capped at a fraction of the text height
-% (0.72 unless given), so that the plots leave room for the text around them
-\newcommand{\screenshot}[2][0.72]{%
+% A centred note in small muted text: the caption of a table or a plot, a
+% legend, or a remark.
+\newcommand{\slidenote}[1]{{\centering\scriptsize\color{muted}#1\par}}
+
+% A wide plot, centred, its height capped at a fraction #1 of the text height
+% so that it leaves room for the text around it.
+\newcommand{\slidefigure}[2]{%
   \begin{center}
     \includegraphics[width=\linewidth, height=#1\textheight, keepaspectratio]{#2}
   \end{center}%
 }
+
+% One entry of a reference slide: the number at the left margin, the text
+% after it, and wrapped lines aligned with the start of the text.
+\newcommand{\refentry}[2]{%
+  \par\noindent\hangindent=2.4em\hangafter=1%
+  \makebox[2.4em][l]{\color{muted}[#1]}#2\par\vspace{0.2cm}}
 
 % Names used on many slides; \mbox keeps each one on a single line.
 \newcommand{\opdeuxopt}{\mbox{2-opt}}
@@ -256,7 +188,7 @@
 % In the move diagrams, thin edges stay in the tour, dashed edges leave it, and
 % thick edges in the accent colour enter it.
 \tikzset{
-  ville/.style={circle, fill=textgray, inner sep=0pt, minimum size=4.5pt},
+  ville/.style={circle, fill=bodytext, inner sep=0pt, minimum size=4.5pt},
   garde/.style={draw=muted, line width=0.7pt},
   retire/.style={draw=muted, line width=0.7pt, dashed},
   ajout/.style={draw=accent, line width=1.6pt},
@@ -316,6 +248,19 @@
 \newcommand{\legendeajout}{%
   \tikz[baseline=-0.6ex]{\draw[ajout] (0,0) -- (0.55,0);}}
 
+% Style of the interaction loop below: box and xbox (twice as wide) share one
+% height, font, corner radius and line width; lab sets the arrow labels.
+\tikzset{
+  >={Stealth[length=5.5pt,width=4.5pt]},
+  box/.style={rectangle, rounded corners=3pt, draw=accent, line width=0.8pt,
+    fill=accentlight, text=bodytext, font=\footnotesize, align=center,
+    inner sep=3pt, text width=2.8cm, minimum height=1.25cm},
+  xbox/.style={box, text width=5.6cm},
+  lab/.style={text width=2.8cm, align=center, font=\scriptsize,
+    text=bodytext, inner sep=3pt},
+  flow/.style={->, thick, accent},
+}
+
 % Interaction loop of the operator-selection environment. The gap between the
 % two boxes holds the labels of the arrows. Labels avoid : and ; because, typed
 % here, these characters do not get babel-french's spacing.
@@ -345,7 +290,6 @@
   }%
   {Mohamed El Amine Kherroubi, Mounir Sofiane Mostefai, Ouail Chabane -- ESI}%
 }
-\institute{}
 \date{13~décembre 2026}
 
 \begin{document}
@@ -354,7 +298,7 @@
 % TITLE
 % ==================================================================
 {
-\setbeamercolor{background canvas}{bg=titleblue}
+\setbeamercolor{background canvas}{bg=accentdark}
 \setbeamercolor{title}{fg=white}
 \setbeamercolor{subtitle}{fg=white}
 \setbeamercolor{author}{fg=white}
@@ -389,19 +333,22 @@
 % Height budget: every frame body stays well under the space between the
 % title rule and the page number.
 
-
+% ==================================================================
+% PLAN
 % ==================================================================
 \begin{frame}{Plan}
+
 \begin{enumerate}
-\item \textbf{Problématique} (3 diapositives)
-\item \textbf{Modélisation} (2 diapositives)
-\item \textbf{Protocole expérimental} (2 diapositives)
-\item \textbf{Résultats} (3 diapositives)
-\item \textbf{Analyse} (3 diapositives)
-\item \textbf{Extension avancée} (6 diapositives)
-\item \textbf{Limites et conclusion} (3 diapositives)
-\item \textbf{Références} (1 diapositive)
+  \item \textbf{Problématique} (3 diapositives)
+  \item \textbf{Modélisation} (2 diapositives)
+  \item \textbf{Protocole expérimental} (2 diapositives)
+  \item \textbf{Résultats} (3 diapositives)
+  \item \textbf{Analyse} (3 diapositives)
+  \item \textbf{Extension avancée} (6 diapositives)
+  \item \textbf{Limites et conclusion} (3 diapositives)
+  \item \textbf{Références} (1 diapositive)
 \end{enumerate}
+
 \end{frame}
 
 % ==================================================================
@@ -411,7 +358,7 @@
 \section{Problématique}
 % ==================================================================
 
-\begin{frame}[c]{Améliorer une tournée pas à pas}
+\begin{frame}{Améliorer une tournée pas à pas}
 
 \begin{itemize}
   \item \textbf{TSP} : la plus courte tournée passant une fois par chacune des $n$ villes
@@ -420,7 +367,7 @@
 
 \vspace{0.35cm}
 
-\begin{columns}[c,onlytextwidth]
+\begin{columns}[onlytextwidth]
 \begin{column}{0.32\textwidth}
 \centering
 \figdeuxopt\par
@@ -440,7 +387,7 @@
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} \legenderetire\ arête retirée \qquad \legendeajout\ arête ajoutée\par}
+\slidenote{\legenderetire\ arête retirée \qquad \legendeajout\ arête ajoutée}
 
 \vspace{0.35cm}
 
@@ -451,9 +398,9 @@
 
 \end{frame}
 
-\begin{frame}[c]{Question de recherche}
+\begin{frame}{Question de recherche}
 
-\sublabel{Sujet 11}
+\sublabel{Sujet~11}
 \og Un agent qui choisit les opérations d'amélioration d'une tournée fait-il mieux qu'une recherche locale
 classique, à nombre d'itérations égal ?\fg{}
 
@@ -471,7 +418,7 @@ classique, à nombre d'itérations égal ?\fg{}
 
 \end{frame}
 
-\begin{frame}[c]{Hypothèses testables}
+\begin{frame}{Hypothèses testables}
 
 \sublabel{Métrique principale, à minimiser : l'écart à OR-Tools après 200 itérations}
 {\centering $\text{écart} = 100 \times (L_{200} - L_{\text{OR-Tools}}) / L_{\text{OR-Tools}}$ (\%)\par}
@@ -504,7 +451,7 @@ classique, à nombre d'itérations égal ?\fg{}
 \section{Modélisation}
 % ==================================================================
 
-\begin{frame}[c]{Un épisode : 200 choix d'opérateur}
+\begin{frame}{Un épisode : 200 choix d'opérateur}
 
 {\centering
 \figboucle\par}
@@ -520,11 +467,9 @@ classique, à nombre d'itérations égal ?\fg{}
 
 \end{frame}
 
-\begin{frame}[c]{État, action et récompense}
+\begin{frame}{État, action et récompense}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
+\begin{slidetable}
 \begin{tabular}{@{}F{14}{3} F{40}{3} F{46}{3}@{}}
 \toprule
  & \textbf{Choix} & \textbf{Raison} \\
@@ -543,7 +488,8 @@ Récompense & $r_t = L_t - L_{t+1} \ge 0$, avec $\gamma = 1$ & $\sum_{t=0}^{199}
 maximiser le retour revient à minimiser la longueur finale ; $\gamma = 1$ est possible car l'horizon est
 fini~[6] \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \end{frame}
 
@@ -554,7 +500,7 @@ fini~[6] \\
 \section{Protocole expérimental}
 % ==================================================================
 
-\begin{frame}[c]{Une comparaison équitable}
+\begin{frame}{Une comparaison équitable}
 
 \begin{itemize}
   \item \textbf{Un seul environnement} pour les cinq méthodes : mêmes instances, départ et budget
@@ -564,9 +510,7 @@ fini~[6] \\
 
 \vspace{0.25cm}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
+\begin{slidetable}
 \begin{tabular}{@{}F{18}{3} F{50}{3} F{32}{3}@{}}
 \toprule
 \textbf{Jeu} & \textbf{Instances} & \textbf{Rôle} \\
@@ -575,7 +519,8 @@ Entraînement & nouvelles à chaque épisode, $n$ uniforme dans $\{20, \dots, 50
 Validation & 30 : 10 par taille $n \in \{20, 35, 50\}$ & réglages, choix du modèle \\
 Test & 300 : 100 par taille $n \in \{20, 35, 50\}$ & évaluation finale seulement \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.35cm}
 
@@ -587,11 +532,9 @@ Test & 300 : 100 par taille $n \in \{20, 35, 50\}$ & évaluation finale seulemen
 
 \end{frame}
 
-\begin{frame}[c]{Méthodes comparées}
+\begin{frame}{Méthodes comparées}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
+\begin{slidetable}
 \begin{tabular}{@{}F{14}{3} F{74}{3} N{12}{3}@{}}
 \toprule
 \textbf{Méthode} & \textbf{Opérateur choisi à chaque itération} & \textbf{Graines} \\
@@ -603,7 +546,8 @@ amélioration & --- \\
 DQN & celui de plus grande valeur $Q$ estimée & 5 \\
 PPO~[7] & le plus probable selon la politique apprise & 5 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.35cm}
 
@@ -624,13 +568,11 @@ PPO~[7] & le plus probable selon la politique apprise & 5 \\
 \section{Résultats}
 % ==================================================================
 
-\begin{frame}[c]{Écart final à OR-Tools sur les instances de test}
+\begin{frame}{Écart final à OR-Tools sur les instances de test}
 
-\begin{columns}[c,onlytextwidth]
+\begin{columns}[onlytextwidth]
 \begin{column}{0.42\textwidth}
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
+\begin{slidetable}
 \begin{tabular}{@{}L{0.34\linewidth} r r r@{}}
 \toprule
 \textbf{Méthode} & $n = 20$ & $n = 35$ & $n = 50$ \\
@@ -642,11 +584,12 @@ DQN & 0,68 & 1,90 & 2,70 \\
 PPO & 1,07 & 2,83 & 3,11 \\
 \bottomrule
 \end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\scriptsize\color{muted} Écart moyen (\%) après 200 itérations, sur 100~instances par taille. Aléatoire,
-DQN et PPO : moyenne des 5~graines par instance.\par}
+\slidenote{Écart moyen (\%) après 200 itérations, sur 100~instances par taille. Aléatoire, DQN et PPO :
+moyenne des 5~graines par instance.}
 \end{column}
 \begin{column}{0.54\textwidth}
 \begin{itemize}
@@ -661,11 +604,9 @@ DQN et PPO : moyenne des 5~graines par instance.\par}
 
 \end{frame}
 
-\begin{frame}[c]{Tests des hypothèses}
+\begin{frame}{Tests des hypothèses}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{22}{4} N{26}{4} N{26}{4} N{26}{4}@{}}
 \toprule
 \textbf{Comparaison} & $n = 20$ & $n = 35$ & $n = 50$ \\
@@ -675,12 +616,13 @@ H2 : DQN $-$ Aléatoire & $-0{,}27$ [$-0{,}52$ ; $-0{,}04$] \verdictoui & $-0{,}
 H1 : PPO $-$ \opdeuxopt{} & $-0{,}14$ [$-0{,}42$ ; $+0{,}14$] \verdictnon & $+0{,}24$ [$-0{,}26$ ; $+0{,}73$] \verdictnon & $-0{,}23$ [$-0{,}61$ ; $+0{,}14$] \verdictnon \\
 H2 : PPO $-$ Aléatoire & $+0{,}12$ [$-0{,}05$ ; $+0{,}31$] \verdictnon & $+0{,}34$ [$+0{,}03$ ; $+0{,}64$] \verdictnon & $+0{,}17$ [$-0{,}16$ ; $+0{,}48$] \verdictnon \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Différence moyenne d'écart en points de pourcentage (pp) [IC à 95\,\%] ;
-négative, elle favorise l'agent. \verdictoui{} : IC entièrement sous 0.\par}
+\slidenote{Différence moyenne d'écart en points de pourcentage (pp) [IC à 95\,\%] ; négative, elle
+favorise l'agent. \verdictoui{} : IC entièrement sous 0.}
 
 \vspace{0.35cm}
 
@@ -693,18 +635,16 @@ négative, elle favorise l'agent. \verdictoui{} : IC entièrement sous 0.\par}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Le hasard n'a été moyenné sur 5~graines qu'après une première évaluation
-sur le test. Avec un seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ;
-$+0{,}24$]).\par}
+\slidenote{Le hasard n'a été moyenné sur 5~graines qu'après une première évaluation sur le test. Avec un
+seul tirage par instance, H2 n'était pas validée à 35~villes (IC [$-0{,}67$ ; $+0{,}24$]).}
 
 \end{frame}
 
-\begin{frame}[c]{Évolution de l'écart au fil des 200 itérations}
+\begin{frame}{Évolution de l'écart au fil des 200 itérations}
 
-\screenshot[0.38]{gap_by_iteration}
+\slidefigure{0.38}{gap_by_iteration}
 
-{\centering\scriptsize\color{muted} Écart moyen à OR-Tools sur les instances de test ; \texttt{random} :
-Aléatoire.\par}
+\slidenote{Écart moyen à OR-Tools sur les instances de test ; \texttt{random} : Aléatoire.}
 
 \vspace{0.35cm}
 
@@ -723,12 +663,12 @@ Aléatoire.\par}
 \section{Analyse}
 % ==================================================================
 
-\begin{frame}[c]{DQN apprend une règle proche de VND, sans la dépasser}
+\begin{frame}{DQN apprend une règle proche de VND, sans la dépasser}
 
-\screenshot[0.32]{operator_choices}
+\slidefigure{0.32}{operator_choices}
 
-{\centering\scriptsize\color{muted} Part de chaque opérateur parmi les choix, itérations sans effet comprises ;
-\texttt{position\_ppo} : extension avancée.\par}
+\slidenote{Part de chaque opérateur parmi les choix, itérations sans effet comprises ;
+\texttt{position\_ppo} : extension avancée.}
 
 \vspace{0.35cm}
 
@@ -742,11 +682,9 @@ Aléatoire.\par}
 
 \end{frame}
 
-\begin{frame}[c]{PPO : un résultat qui dépend de la graine}
+\begin{frame}{PPO : un résultat qui dépend de la graine}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{20}{5} N{11}{5} N{11}{5} N{11}{5} F{47}{5}@{}}
 \toprule
 \textbf{Graine PPO} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Coups appliqués (300 épisodes de test)} \\
@@ -757,12 +695,13 @@ Aléatoire.\par}
 303 & 1,18 & 3,27 & 3,14 & 514 \opdeuxopt{} et 2\,834 \oprelocate{} \\
 404 & 1,17 & 3,20 & 3,21 & 496 \opdeuxopt{} et 2\,864 \oprelocate{} \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Écart final (\%) sur les instances de test. DQN, 5~graines : 0,63--0,72,
-1,84--1,96 et 2,67--2,76.\par}
+\slidenote{Écart final (\%) sur les instances de test. DQN, 5~graines : 0,63--0,72, 1,84--1,96 et
+2,67--2,76.}
 
 \vspace{0.35cm}
 
@@ -775,11 +714,9 @@ Aléatoire.\par}
 
 \end{frame}
 
-\begin{frame}[c]{Un optimum local atteint bien avant 200 itérations}
+\begin{frame}{Un optimum local atteint bien avant 200 itérations}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
+\begin{slidetable}
 \begin{tabular}{@{}F{40}{4} N{20}{4} N{20}{4} N{20}{4}@{}}
 \toprule
 \textbf{Méthode} & $n = 20$ & $n = 35$ & $n = 50$ \\
@@ -788,12 +725,13 @@ Aléatoire.\par}
 VND & 8 (17) & 12 (22) & 15 (25) \\
 Aléatoire & 11 (33) & 16 (52) & 19 (51) \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Itération où tous les opérateurs de la méthode ont échoué sur la tournée
-courante, qui ne peut alors plus changer : médiane (maximum) sur les épisodes de test.\par}
+\slidenote{Itération où tous les opérateurs de la méthode ont échoué sur la tournée courante, qui ne
+peut alors plus changer : médiane (maximum) sur les épisodes de test.}
 
 \vspace{0.35cm}
 
@@ -813,7 +751,7 @@ courante, qui ne peut alors plus changer : médiane (maximum) sur les épisodes 
 \section{Extension avancée}
 % ==================================================================
 
-\begin{frame}[c]{L'agent choisit l'opérateur et la position}
+\begin{frame}{L'agent choisit l'opérateur et la position}
 
 \begin{itemize}
   \item \textbf{Action} : (opérateur, $i$, $j$), soit 4\,850 actions ; un masque garde les coups valides pour
@@ -830,9 +768,9 @@ courante, qui ne peut alors plus changer : médiane (maximum) sur les épisodes 
 
 \end{frame}
 
-\begin{frame}[c]{Une politique qui note chaque coup}
+\begin{frame}{Une politique qui note chaque coup}
 
-\sublabel{MaskablePPO, 5 graines}
+\sublabel{MaskablePPO, 5~graines}
 \begin{itemize}
   \item Un score par opérateur $o$ et par paire de positions $(i, j)$ :
 \end{itemize}
@@ -850,11 +788,9 @@ courante, qui ne peut alors plus changer : médiane (maximum) sur les épisodes 
 
 \end{frame}
 
-\begin{frame}[c]{\positionppo{} bat nettement le hasard}
+\begin{frame}{\positionppo{} bat nettement le hasard}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
+\begin{slidetable}
 \begin{tabular}{@{}F{19}{4} N{27}{4} N{27}{4} N{27}{4}@{}}
 \toprule
  & $n = 20$ & $n = 35$ & $n = 50$ \\
@@ -864,19 +800,20 @@ courante, qui ne peut alors plus changer : médiane (maximum) sur les épisodes 
 Différence & $-6{,}29$ [$-7{,}22$ ; $-5{,}39$] \verdictoui & $-13{,}68$ [$-15{,}19$ ; $-12{,}30$] \verdictoui & $-13{,}34$ [$-14{,}35$ ; $-12{,}32$] \verdictoui \\
 Instances gagnées & 95 / 100 & 98 / 100 & 100 / 100 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Écart en \%, différence en pp [IC à 95\,\%].\par}
+\slidenote{Écart en \%, différence en pp [IC à 95\,\%].}
 
 \end{frame}
 
-\begin{frame}[c]{Évolution de l'écart de \positionppo{}}
+\begin{frame}{Évolution de l'écart de \positionppo{}}
 
-\screenshot[0.45]{position_gap_by_iteration}
+\slidefigure{0.45}{position_gap_by_iteration}
 
-{\centering\scriptsize\color{muted} Écart moyen à OR-Tools ; \texttt{position\_random} : \positionalea{}.\par}
+\slidenote{Écart moyen à OR-Tools ; \texttt{position\_random} : \positionalea{}.}
 
 \vspace{0.35cm}
 
@@ -886,11 +823,9 @@ Instances gagnées & 95 / 100 & 98 / 100 & 100 / 100 \\
 
 \end{frame}
 
-\begin{frame}[c]{Coût de calcul de la suite principale}
+\begin{frame}{Coût de calcul de la suite principale}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
 \toprule
  & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
@@ -903,13 +838,13 @@ VND & 38\,114 & 246\,736 & 27,2 & 53,6 & --- \\
 DQN & 50\,526 & 348\,272 & 35,4 & 52,2 & 73\textsuperscript{*} \\
 PPO & 49\,447 & 331\,706 & 48,1 & 62,6 & 67 + 20 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Sur les instances de test : coups en moyenne, temps en médiane (un cœur de
-CPU). Entraînement : moyenne des 5~graines, apprentissage + validation ; \textsuperscript{*}DQN : durée
-totale seulement.\par}
+\slidenote{Sur les instances de test : coups en moyenne, temps en médiane (un cœur de CPU). Entraînement :
+moyenne des 5~graines, apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.}
 
 \vspace{0.35cm}
 
@@ -920,11 +855,9 @@ totale seulement.\par}
 
 \end{frame}
 
-\begin{frame}[c]{Coût de calcul de \positionppo{}}
+\begin{frame}{Coût de calcul de \positionppo{}}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
 \toprule
  & \multicolumn{2}{c}{\textbf{Coups évalués / épisode}} & \multicolumn{2}{c}{\textbf{Temps / épisode (ms)}} & \textbf{Entraînement} \\
@@ -936,12 +869,13 @@ totale seulement.\par}
 \positionalea{} & 200 & 200 & 14,0 & 12,8 & --- \\
 \positionppo{} & 200 & 200 & 141,7 & 133,8 & 414 + 21 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Sur les instances de test : coups en moyenne, temps en médiane (un cœur de
-CPU). Entraînement : moyenne des 5~graines, apprentissage + validation.\par}
+\slidenote{Sur les instances de test : coups en moyenne, temps en médiane (un cœur de CPU). Entraînement :
+moyenne des 5~graines, apprentissage + validation.}
 
 \vspace{0.35cm}
 
@@ -959,7 +893,7 @@ CPU). Entraînement : moyenne des 5~graines, apprentissage + validation.\par}
 \section{Limites et conclusion}
 % ==================================================================
 
-\begin{frame}[c]{Limites}
+\begin{frame}{Limites}
 
 \begin{itemize}
   \item \textbf{Instances} : points uniformes dans $[0,1]^2$, $n \le 50$, un seul départ (plus proche
@@ -975,7 +909,7 @@ CPU). Entraînement : moyenne des 5~graines, apprentissage + validation.\par}
 
 \end{frame}
 
-\begin{frame}[c]{Conclusion}
+\begin{frame}{Conclusion}
 
 \begin{itemize}
   \item \textbf{Oui pour DQN} : à 200 itérations, DQN fait mieux que la recherche locale \opdeuxopt{} aux trois
@@ -992,7 +926,7 @@ CPU). Entraînement : moyenne des 5~graines, apprentissage + validation.\par}
 
 \end{frame}
 
-\begin{frame}[c]{Avec plus de temps}
+\begin{frame}{Avec plus de temps}
 
 \begin{itemize}
   \item \textbf{Ajouter une perturbation} (par exemple \emph{double-bridge}) après plusieurs itérations sans
@@ -1014,7 +948,7 @@ CPU). Entraînement : moyenne des 5~graines, apprentissage + validation.\par}
 \section{Références}
 % ==================================================================
 
-\begin{frame}[c]{Références}
+\begin{frame}{Références}
 
 {\scriptsize
 \refentry{1}{Y.-D. Kwon, J. Choo, B. Kim, I. Yoon, Y. Gwon, S. Min. \emph{POMO: Policy Optimization with Multiple Optima for Reinforcement Learning}. Advances in Neural Information Processing Systems (NeurIPS), 2020. arXiv:2010.16011.}
@@ -1032,20 +966,19 @@ CPU). Entraînement : moyenne des 5~graines, apprentissage + validation.\par}
 % PART 9: closing section (just the divider slide, no content frame)
 % ==================================================================
 \section{Merci}
+% ==================================================================
 
 % ==================================================================
-% BACKUP: the agents' settings and the results of each seed, shown only if
-% asked; not counted in the page total
+% BACKUP 1: the agents' hyperparameters. Backup slides are shown only if
+% asked and are not counted in the page total.
 % ==================================================================
 \appendix
 \section{Annexe : protocole expérimental}
 % ==================================================================
 
-\begin{frame}[c]{Hyperparamètres des agents}
+\begin{frame}{Hyperparamètres des agents}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{22}{4} F{26}{4} F{26}{4} F{26}{4}@{}}
 \toprule
  & \textbf{DQN} & \textbf{PPO} & \textbf{\positionppo{}} \\
@@ -1058,20 +991,19 @@ Taux d'apprentissage & $10^{-4}$ & $3 \times 10^{-4}$ & $3 \times 10^{-4}$ \\
 Taille de lot & 32 & 100 & 100 \\
 Validation & tous les 10\,000 pas & tous les 10\,000 pas & tous les 20\,000 pas \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py} et
-\texttt{tsp\_rl/position\_policy.py}.\par}
+\slidenote{Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py} et
+\texttt{tsp\_rl/position\_policy.py}.}
 
 \end{frame}
 
-\begin{frame}[c]{Autres hyperparamètres des agents}
+\begin{frame}{Autres hyperparamètres des agents}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{34}{3} F{36}{3} F{30}{3}@{}}
 \toprule
 \textbf{DQN} & \textbf{PPO} & \textbf{\positionppo{}} \\
@@ -1082,24 +1014,25 @@ tampon de $10^{6}$ transitions ; apprentissage à partir de 100 pas ; réseau ci
 norme du gradient écrêtée à 0,5 & comme PPO ; $n_{\max} = 50$ ; encodages de dimension 32 ; projections de
 dimension 16 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py} et
-\texttt{tsp\_rl/position\_policy.py}.\par}
+\slidenote{Sources : \texttt{configs/experiment.toml}, \texttt{scripts/train.py} et
+\texttt{tsp\_rl/position\_policy.py}.}
 
 \end{frame}
 
 % ==================================================================
+% BACKUP 2: the results of each agent seed
+% ==================================================================
 \section{Annexe : résultats}
 % ==================================================================
 
-\begin{frame}[c]{Résultats par graine : DQN et PPO}
+\begin{frame}{Résultats par graine : DQN et PPO}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{15}{8} F{8}{8} N{13}{8} N{12}{8} N{9}{8} N{9}{8} N{9}{8} N{25}{8}@{}}
 \toprule
 \textbf{Agent} & \textbf{Graine} & \textbf{Pas retenu} & \textbf{Validation} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Entraînement (s)} \\
@@ -1116,20 +1049,19 @@ PPO & 101 & 30\,000 & 2,33 & 1,17 & 3,21 & 3,20 & 91,5 + 24,4 \\
 & 404 & 80\,000 & 2,33 & 1,17 & 3,20 & 3,21 & 59,5 + 20,1 \\
 & 505 & 40\,000 & 2,87 & 1,22 & 2,60 & 3,34 & 56,8 + 19,4 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Écarts en \%. Pas retenu : point de sauvegarde de plus faible écart en
-validation. Entraînement : apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.\par}
+\slidenote{Écarts en \%. Pas retenu : point de sauvegarde de plus faible écart en validation. Entraînement :
+apprentissage + validation ; \textsuperscript{*}DQN : durée totale seulement.}
 
 \end{frame}
 
-\begin{frame}[c]{Résultats par graine : \positionppo{}}
+\begin{frame}{Résultats par graine : \positionppo{}}
 
-{\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
+\begin{slidetable}[1.1]
 \begin{tabular}{@{}F{15}{8} F{8}{8} N{13}{8} N{12}{8} N{9}{8} N{9}{8} N{9}{8} N{25}{8}@{}}
 \toprule
 \textbf{Agent} & \textbf{Graine} & \textbf{Pas retenu} & \textbf{Validation} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Entraînement (s)} \\
@@ -1140,12 +1072,13 @@ validation. Entraînement : apprentissage + validation ; \textsuperscript{*}DQN 
 & 404 & 60\,000 & 4,52 & 1,51 & 4,72 & 6,98 & 383,8 + 20,9 \\
 & 505 & 80\,000 & 4,48 & 1,22 & 4,01 & 6,66 & 399,2 + 22,2 \\
 \bottomrule
-\end{tabular}\par}
+\end{tabular}
+\end{slidetable}
 
 \vspace{0.25cm}
 
-{\centering\scriptsize\color{muted} Écarts en \%. Pas retenu : point de sauvegarde de plus faible écart en
-validation. Entraînement : apprentissage + validation.\par}
+\slidenote{Écarts en \%. Pas retenu : point de sauvegarde de plus faible écart en validation. Entraînement :
+apprentissage + validation.}
 
 \end{frame}
 
