@@ -1002,44 +1002,7 @@ dimension 16 \\
 \end{frame}
 
 % ==================================================================
-% BACKUP 2: the details of the advanced extension: action, state, and policy
-% ==================================================================
-\section{Annexe : extension avancée}
-% ==================================================================
-
-\begin{frame}{Extension avancée : action et état}
-
-\begin{itemize}
-  \item \textbf{Action} : (opérateur, $i$, $j$), soit 4\,850 actions ; le masque garde les coups valides pour
-    $n$ (720 à 20 villes, 4\,800 à 50)
-  \item Un coup rejeté reste masqué tant que la tournée ne change pas
-  \item \textbf{État} (253 valeurs) : pour chacune des 50 positions de la tournée (complétée si $n < 50$),
-    coordonnées de la ville, longueurs de ses deux arêtes et indicateur de validité
-  \item L'état contient aussi $L_t/L_0$, $L^\star_t/L_0$ (meilleure longueur) et $(T-t)/T$
-\end{itemize}
-
-\end{frame}
-
-\begin{frame}{Extension avancée : politique}
-
-\sublabel{MaskablePPO, 5~graines}
-\begin{itemize}
-  \item Un score par opérateur $o$ et par paire de positions $(i, j)$ :
-\end{itemize}
-\[
-  \ell_o(i, j) = \frac{q_o(h_i)^\top k_o(h_j)}{\sqrt{16}} + b_o + w_o\, d_{ij}
-\]
-\begin{itemize}
-  \item $h_i$ encode la position $i$ ; $q_o$ et $k_o$ sont des projections affines de dimension 16 ; $d_{ij}$
-    est la distance entre les deux villes
-  \item Pilote en validation (50\,000 pas) : un MLP standard obtient 17,8\,\% d'écart, pire que
-    \positionalea{} (13,5\,\%) ; cette politique, 5,4\,\%
-\end{itemize}
-
-\end{frame}
-
-% ==================================================================
-% BACKUP 3: the results of each agent seed
+% BACKUP 2: the results of each agent seed
 % ==================================================================
 \section{Annexe : résultats}
 % ==================================================================
@@ -1119,6 +1082,43 @@ apprentissage + validation.}
 
 \slidenote{Instances de test : coups en moyenne, temps en médiane. $^\dagger$Seconde série de mesures : temps
 comparables entre eux seulement. Entraînement : moyenne des 5~graines, apprentissage + validation.}
+
+\end{frame}
+
+% ==================================================================
+% BACKUP 3: the details of the advanced extension: action, state, and policy
+% ==================================================================
+\section{Annexe : extension avancée}
+% ==================================================================
+
+\begin{frame}{Extension avancée : action et état}
+
+\begin{itemize}
+  \item \textbf{Action} : (opérateur, $i$, $j$), soit 4\,850 actions ; le masque garde les coups valides pour
+    $n$ (720 à 20 villes, 4\,800 à 50)
+  \item Un coup rejeté reste masqué tant que la tournée ne change pas
+  \item \textbf{État} (253 valeurs) : pour chacune des 50 positions de la tournée (complétée si $n < 50$),
+    coordonnées de la ville, longueurs de ses deux arêtes et indicateur de validité
+  \item L'état contient aussi $L_t/L_0$, $L^\star_t/L_0$ (meilleure longueur) et $(T-t)/T$
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Extension avancée : politique}
+
+\sublabel{MaskablePPO, 5~graines}
+\begin{itemize}
+  \item Un score par opérateur $o$ et par paire de positions $(i, j)$ :
+\end{itemize}
+\[
+  \ell_o(i, j) = \frac{q_o(h_i)^\top k_o(h_j)}{\sqrt{16}} + b_o + w_o\, d_{ij}
+\]
+\begin{itemize}
+  \item $h_i$ encode la position $i$ ; $q_o$ et $k_o$ sont des projections affines de dimension 16 ; $d_{ij}$
+    est la distance entre les deux villes
+  \item Pilote en validation (50\,000 pas) : un MLP standard obtient 17,8\,\% d'écart, pire que
+    \positionalea{} (13,5\,\%) ; cette politique, 5,4\,\%
+\end{itemize}
 
 \end{frame}
 
