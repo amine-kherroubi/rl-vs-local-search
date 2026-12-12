@@ -636,13 +636,14 @@ favorise l'agent. \verdictoui{} : IC entièrement sous 0.}
 
 \slidefigure{0.45}{gap_by_iteration}
 
-\slidenote{Écart moyen à OR-Tools sur les instances de test ; \texttt{random} : Aléatoire.}
+\slidenote{Écart moyen à OR-Tools après chaque itération, sur les instances de test ; \texttt{random} :
+Aléatoire.}
 
 \vspace{0.35cm}
 
 \begin{itemize}
-  \item En moyenne, \opdeuxopt{}, Aléatoire, VND et DQN obtiennent plus de 97\,\% de leur baisse de longueur
-    dans les 20 premières itérations
+  \item En moyenne, \opdeuxopt{}, Aléatoire, VND et DQN réalisent plus de 97\,\% de leur baisse de longueur
+    en 20 itérations ; à ce stade, DQN est derrière Aléatoire à 20 villes
   \item La courbe de PPO stagne longtemps, puis baisse vers les itérations 85--110 et 150--170
 \end{itemize}
 
@@ -697,9 +698,10 @@ PPO$^\dagger$ & 49\,447 & 331\,706 & 48,1 & 62,6 & 86 \\
 % it is cropped. The PNG is 18 in wide (150 dpi, three panels of about 6 in);
 % the cut, 11.97 in from the left, falls in the margin between the second and
 % third panels.
-\slidefigure[trim=0 0 6.03in 0, clip]{0.4}{operator_choices}
+\slidefigure[trim=0 0 6.03in 0, clip]{0.45}{operator_choices}
 
-\slidenote{Part de chaque opérateur parmi les choix sur les instances de test, itérations sans effet comprises.}
+\slidenote{Sur les instances de test, part de chaque opérateur parmi les choix, dont plus de 95\,\% sont sans
+effet.}
 
 \vspace{0.35cm}
 
@@ -737,7 +739,7 @@ PPO$^\dagger$ & 49\,447 & 331\,706 & 48,1 & 62,6 & 86 \\
 \begin{itemize}
   \item Une graine approche le niveau de VND ; une autre n'applique que \opdeuxopt{} et en obtient exactement
     les résultats ; trois s'appuient surtout sur \oprelocate{}
-  \item Ces trois graines passent tard à \opdeuxopt{} (figure précédente)
+  \item Ces trois graines passent tard à \opdeuxopt{} (panneau \texttt{ppo} de la figure précédente)
   \item Juste avant, seul le budget restant varie dans l'état : il déclenche ce passage
 \end{itemize}
 
@@ -831,7 +833,8 @@ Instances gagnées & 95 sur 100 & 98 sur 100 & 100 sur 100 \\
 
 \slidefigure{0.45}{position_gap_by_iteration}
 
-\slidenote{Écart moyen à OR-Tools sur les instances de test ; \texttt{position\_random} : \positionalea{}.}
+\slidenote{Écart moyen à OR-Tools après chaque itération, sur les instances de test ;
+\texttt{position\_random} : \positionalea{}.}
 
 \vspace{0.35cm}
 
