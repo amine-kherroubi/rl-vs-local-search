@@ -1,0 +1,732 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=2.15cm,headheight=15pt]{geometry}
+\usepackage{fontspec}
+\setmainfont[SmallCapsFont={Latin Modern Roman Caps}]{Latin Modern Roman}
+\setsansfont{Latin Modern Sans}
+\setmonofont[Scale=0.92]{Latin Modern Mono}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage[section]{placeins}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\hypersetup{
+  pdftitle={Combining Reinforcement Learning and Local Search on the Traveling Salesman Problem}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\itshape Reinforcement learning and local search on the TSP}
+\fancyhead[R]{\footnotesize\itshape Project report}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{labelfont=bf,font=small,skip=6pt}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0.35em}
+\setlength{\extrarowheight}{2pt}
+\emergencystretch=3em
+
+\newcommand{\file}[1]{\textnormal{\texttt{\detokenize{#1}}}}
+\newcommand{\code}[1]{\textnormal{\texttt{\detokenize{#1}}}}
+
+\begin{document}
+
+% ============================================================================
+% TITLE PAGE
+% ============================================================================
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+
+\vspace*{0.8cm}
+\vspace{1.2cm}
+
+\rule{\linewidth}{0.8pt}\\[0.55cm]
+{\LARGE\bfseries Combining Reinforcement Learning\\and Local Search on the\\Traveling Salesman Problem\par}
+\vspace{0.35cm}
+{\large\itshape A comparative study of DQN, PPO, classical local search (2-opt, VND)\\and neural position selection against Google OR-Tools\par}
+\vspace{0.3cm}
+\rule{\linewidth}{0.8pt}
+
+\vspace{1.1cm}
+{\normalsize Mounir Sofiane Mostefai \quad$\cdot$\quad Mohamed El Amine Kherroubi \quad$\cdot$\quad Ouail Chabane\par}
+\vspace{1.2cm}
+
+\begin{minipage}{0.92\linewidth}
+\small
+\begin{center}
+\textbf{Abstract}
+\end{center}
+\vspace{0.2cm}
+\setlength{\parindent}{1.2em}
+This report studies whether a reinforcement learning (RL) agent that selects a tour-improvement operator at each step can outperform classical local search on the Euclidean traveling salesman problem (TSP) under a strictly equal budget of $T = 200$ iterations. All methods are evaluated in a single Gymnasium environment, on identical instances in $[0,1]^2$ ($n \in \{20, 35, 50\}$) and from the same nearest-neighbor starting tour, with the percentage gap to Google OR-Tools as the main metric.
+
+On $300$ held-out instances and $5$ independent seeds, a DQN agent supports the superiority hypothesis against \code{2opt} local search at all three sizes ($-0.534$, $-0.700$ and $-0.642$ percentage points, with $95\%$ bootstrap intervals strictly below zero) and beats uniform random selection at $20$ and $35$ cities ($-0.268$ and $-0.600$\,pp). The analysis of the moves actually applied shows that DQN recovers a near-VND policy ($81.5\%$ \code{2opt} and $17.9\%$ \code{relocate}), while staying slightly behind the deterministic \code{vnd} heuristic. With the same budget ($100\,000$ steps on CPU), PPO fails on average because four of its five seeds lock in prematurely. Finally, in a separate experimental suite where the agent also chooses the indices $(i, j)$ so that only one candidate move is evaluated per iteration, \code{MaskablePPO} with a pairwise bilinear policy reduces the gap by $6.29$ to $13.68$\,pp relative to single-move random selection and approaches the quality of \code{2opt} at $20$ cities with $170\times$ fewer evaluations.
+\end{minipage}
+
+\vfill
+
+\begin{tabularx}{\linewidth}{|p{4.8cm}|X|}
+\hline
+\textbf{Hardware} & CPU-only laptop (PyTorch CPU, 1 thread) \\
+\hline
+\textbf{Reference solver} & Google OR-Tools (\code{PATH_CHEAPEST_ARC} + \code{GUIDED_LOCAL_SEARCH}) \\
+\hline
+\textbf{Evaluation protocol} & $100$ test instances per size ($n \in \{20, 35, 50\}$), $T = 200$ steps \\
+\hline
+\textbf{Repository and reproducibility} & \file{configs/experiment.toml}, \file{scripts/make_report_assets.py} \\
+\hline
+\end{tabularx}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+% SECTION 1: PROBLEM STATEMENT AND TESTABLE HYPOTHESES
+% ============================================================================
+\section{Problem statement and testable hypotheses}
+
+\subsection{Context and research question}
+
+Much of the recent literature on reinforcement learning (RL) for the traveling salesman problem (TSP) takes a constructive approach, building a tour city by city from scratch. Classical combinatorial optimization, however, often favors iterative improvement through local search: starting from a feasible initial solution, these algorithms explore the current neighborhood with elementary operators, namely reversing a segment (\code{2opt}), moving a city (\code{relocate}) or exchanging two cities (\code{swap}), to shorten the tour step by step.
+
+This work studies the following research question: \emph{does an agent that chooses tour-improvement operations do better than classical local search, given the same number of iterations?} To isolate the contribution of the learned policy from any implementation artifact, all operator-selection methods share exactly the same Gymnasium environment (\code{TSPEnv}), the same Euclidean instances in $[0,1]^2$, the same initial tour built by the nearest-neighbor heuristic from city~$0$, and an identical budget of $T = 200$ iterations.
+
+\subsection{Main metric and status of the OR-Tools reference}
+
+The main metric is the percentage gap after $200$ iterations relative to the tour length produced by Google OR-Tools:
+\begin{equation}
+\text{Gap}(\%) = 100 \times \frac{L_{\text{method}} - L_{\text{OR-Tools}}}{L_{\text{OR-Tools}}},
+\end{equation}
+where the lengths $L_{\text{method}}$ and $L_{\text{OR-Tools}}$ are measured with exact floating-point Euclidean distances. The lower the gap, the better the tour. Google OR-Tools (configured with guided local search under a fixed solution limit) provides a demanding heuristic reference, not a global optimum certified by integer linear programming; strictly negative gaps legitimately occur when a method improves on the OR-Tools solution, and they are all kept.
+
+Two secondary metrics complete the evaluation: the evolution of the tour length (and of the gap to OR-Tools) over the $200$ iterations, and the computation time at inference (median per inference episode) together with the mean number of candidate moves evaluated. Training times of the RL agents are measured and reported separately.
+
+\subsection{Restating the question as testable hypotheses}
+
+Comparing an RL agent with the \code{2opt} heuristic alone would not allow a possible gain to be attributed to learning: having three operators (\code{2opt}, \code{relocate}, \code{swap}) already gives a structural advantage over a single neighborhood. We therefore distinguish two experimental suites and two levels of control.
+
+For each test size $n \in \{20, 35, 50\}$ ($100$ held-out instances per size), the scores of the agents trained on $5$ seeds (\code{101, 202, 303, 404, 505}) are averaged per instance over the $5$ seeds (likewise for the multi-seed random control). We estimate a $95\%$ confidence interval by paired percentile bootstrap ($10\,000$ resamples with replacement, fixed seed \code{61001}) on the per-instance differences $\Delta_i = \text{Gap}_{\text{agent}}(i) - \text{Gap}_{\text{baseline}}(i)$. Under the pre-specified decision rule, a hypothesis is declared \emph{supported} at size $n$ if and only if the entire $95\%$ confidence interval of $\Delta$ lies strictly below zero ($\text{CI}_{95\%} < 0$).
+
+In the \textbf{operator-selection suite} (where each step performs a full scan of the chosen neighborhood), we test:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{H1 (vs.\ classical local search):} each agent (\textbf{H1-DQN}, \textbf{H1-PPO}) reaches a lower mean final gap than best-improvement \code{2opt} local search.
+  \item \textbf{H2 (vs.\ random control over 3 operators):} each agent (\textbf{H2-DQN}, \textbf{H2-PPO}) reaches a lower mean final gap than uniform random selection over $\{\code{2opt}, \code{relocate}, \code{swap}\}$ (evaluated on $5$ seeds), which checks the contribution of the learned policy itself.
+  \item \textbf{Exploratory comparisons:} RL agents against deterministic variable neighborhood descent (\textbf{VND}), and \textbf{PPO against DQN}.
+\end{itemize}
+
+In the \textbf{advanced position-selection extension}, the agent jointly chooses the operator and the indices $(i, j)$, evaluating \textbf{a single candidate move} per iteration instead of scanning a full $\mathcal{O}(n^2)$ neighborhood. To keep the comparison fair given a difference of two to three orders of magnitude in search effort per step, this extension is evaluated in a separate suite:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{H\_pos:} on the same test instances ($n \in \{20, 35, 50\}$), the \code{Position-PPO} agent (\code{MaskablePPO}, $5$ seeds) reaches, after $200$ single moves, a mean final gap strictly lower than the valid single-move random control (\code{position_random}, $5$ seeds), under the same $95\%$ paired bootstrap rule.
+\end{itemize}
+
+% ============================================================================
+% SECTION 2: MODELING
+% ============================================================================
+\section{Modeling: state, action, reward and rationale}
+
+\subsection{TSP formulation and neighborhood operators}
+
+A Euclidean instance of size $n$ consists of $n$ vertices $p_0, \dots, p_{n-1} \in [0,1]^2$ with the symmetric distance matrix $D_{u,v} = \|p_u - p_v\|_2$. A tour is a permutation $\pi = (\pi_0, \dots, \pi_{n-1})$ of length:
+\begin{equation}
+L(\pi) = \sum_{k=0}^{n-1} D_{\pi_k,\, \pi_{(k+1)\bmod n}}.
+\end{equation}
+Each episode starts deterministically from the nearest-neighbor tour built from city~$0$ (ties broken in favor of the smallest city index).
+
+The three neighborhood operators are vectorized in NumPy (in \file{tsp_rl/operators.py}) and compute the exact gain $\Delta L = L(\pi) - L(\pi')$ in $\mathcal{O}(1)$ per candidate (with exact accounting of shared edges for adjacent exchanges in \code{swap}):
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{\code{2opt} $(i, j)$} with $0 \le i < j < n$, $j \ge i+2$ and $(i,j) \neq (0, n-1)$: reverses the segment $\pi_{i+1 \dots j}$. The neighborhood has exactly $\frac{n(n-3)}{2}$ valid moves ($170$ at $n=20$, $560$ at $n=35$, $1\,175$ at $n=50$).
+  \item \textbf{\code{relocate} $(i, j)$} with $j \notin \{i, (i-1) \bmod n\}$: removes city $\pi_i$ and reinserts it right after $\pi_j$. The neighborhood has $n(n-2)$ moves ($360$, $1\,155$ and $2\,400$ candidates).
+  \item \textbf{\code{swap} $(i, j)$} with $0 \le i < j < n$: exchanges $\pi_i$ and $\pi_j$. The neighborhood has $\frac{n(n-1)}{2}$ moves ($190$, $595$ and $1\,225$ candidates).
+\end{enumerate}
+During a full scan (\code{best_move}), the first candidate reaching the maximum gain in canonical index order is kept, with a tie tolerance $\varepsilon_{\text{tie}} = 10^{-12}$ kept separate from the improvement threshold $\varepsilon_{\text{imp}} = 10^{-9}$ so that a near-zero move cannot hide a valid improvement. All operators are validated by unit tests against brute-force enumeration.
+
+\subsection{Main MDP: operator selection (\code{TSPEnv})}
+
+The shared \code{TSPEnv} environment (\file{tsp_rl/environment.py}) models a finite-horizon Markov decision process with $T = 200$:
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{State ($s_t \in \mathbb{R}^8$):}
+  \begin{equation}
+  \begin{aligned}
+  s_t = \Big[\,
+    &\frac{L_t}{L_0},\;\;
+    \frac{g^{\text{last}}_t(\text{2opt})}{L_0},\;\;
+    \frac{g^{\text{last}}_t(\text{relocate})}{L_0},\;\;
+    \frac{g^{\text{last}}_t(\text{swap})}{L_0}, \\
+    &\frac{g^{(10)}_t(\text{2opt})}{L_0},\;\;
+    \frac{g^{(10)}_t(\text{relocate})}{L_0},\;\;
+    \frac{g^{(10)}_t(\text{swap})}{L_0},\;\;
+    \frac{T - t}{T}
+  \,\Big],
+  \end{aligned}
+  \end{equation}
+  where $L_0$ is the initial nearest-neighbor length, $g^{\text{last}}_t(o)$ the gain obtained the last time operator $o$ was called, $g^{(10)}_t(o)$ the sum of the gains brought by $o$ over the last $10$ iterations, and $(T-t)/T$ the fraction of the budget left.
+  \item \textbf{Action ($a_t \in \{0, 1, 2\}$):} discrete choice of the operator (\code{2opt}, \code{relocate} or \code{swap}). Its best move is applied only if $\Delta L > 10^{-9}$; otherwise the step is a \textit{no-op} that leaves the tour unchanged, gives zero reward and uses up one iteration.
+  \item \textbf{Reward and horizon:} $r_t = L_t - L_{t+1} \ge 0$, with $\gamma = 1.0$ and strict termination \code{terminated=True, truncated=False} at step $t = 200$.
+\end{itemize}
+
+These choices answer four theoretical and practical constraints. First, normalizing by $L_0$ makes the state features dimensionless across tours of $20$ cities ($L_0 \approx 4.5$) and $50$ cities ($L_0 \approx 7.0$). Second, the history of recent gains over $1$ and $10$ steps, inspired by the operator selectors of Lu et al.\ (2020) on CVRP and Kallestad (2021) on hyper-heuristics, tells the agent whether each neighborhood is saturated or still productive without needing an explicit graph representation. Third, including the remaining time and signaling \code{terminated=True} (without a \code{TimeLimit} wrapper) follow from the analysis of Pardo et al.\ (\textit{Time Limits in Reinforcement Learning}): with a fixed budget, the time constraint is part of the environment dynamics, and setting $\gamma = 1.0$ gives the exact telescoping property $\sum_{t=0}^{199} r_t = L_0 - L_{200}$, which aligns the RL objective exactly with minimizing the final length. Fourth, rejecting non-improving moves puts RL agents and classical local search on the same monotone transition.
+
+\subsection{Advanced extension: joint operator and position selection (\code{PositionTSPEnv})}
+
+The $8$-dimensional state of \code{TSPEnv} carries neither vertex geometry nor tour order. To let the agent point directly at positions $(i, j)$, \file{tsp_rl/position_env.py} and \file{tsp_rl/position_policy.py} define an MDP for sizes $n \in [20, 50]$ padded up to $n_{\max} = 50$:
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{State ($5 \times 50 + 3 = 253$ components):} each slot $k \in \{0, \dots, 49\}$ of the ordered tour is represented by:
+  \begin{equation}
+  \phi_k = \big[x_{\pi_k},\; y_{\pi_k},\; D_{\pi_{(k-1)\bmod n},\, \pi_k},\; D_{\pi_k,\, \pi_{(k+1)\bmod n}},\; \mathbf{1}_{\{k < n\}}\big]
+  \end{equation}
+  (zero for $k \ge n$), completed by the global scalars $[L_t / L_0,\; L^*_t / L_0,\; (T-t)/T]$, where $L^*_t$ is the best length reached up to step $t$.
+  \item \textbf{Action ($4\,850$ masked canonical pairs):} the discrete space indexes all triples $(o, i, j)$ up to $n_{\max} = 50$ ($1\,175$ \code{2opt}, $2\,450$ \code{relocate}, $1\,225$ \code{swap}). The \code{action_masks()} mask filters out only the moves that are structurally invalid for the active size $n$ (leaving $720$ moves at $n=20$, $2\,310$ at $n=35$ and $4\,800$ at $n=50$) and the moves already tried and rejected on the \emph{unchanged current tour} (this failure memory is cleared as soon as the tour changes). Non-improving moves are never masked in advance: that would require evaluating the whole neighborhood and break the constraint of a single candidate evaluated per iteration.
+  \item \textbf{Acceptance and reward:} only moves that shorten the tour by more than $10^{-9}$ are applied (\code{accept_non_improving = false}), with $r_t = L^*_t - L^*_{t+1}$ and $\gamma = 1.0$.
+  \item \textbf{Neural policy \code{PairwisePositionPolicy}:} inspired by the 2-opt selection scheme of da Costa et al.\ (2020), the architecture avoids an independent linear output layer with $4\,850$ weights. Each node $\phi_k$, concatenated with the global features, is encoded and then refined with the mean vector of the valid nodes to produce representations $h_k \in \mathbb{R}^{32}$. The logit of each action $(o, i, j)$ comes from a bilinear query/key projection specific to operator $o$, plus the direct Euclidean distance:
+  \begin{equation}
+  \ell_o(i, j) = \frac{(W^Q_o h_i)^\top (W^K_o h_j)}{\sqrt{d_{\text{pair}}}} + b_o + w_o^{\text{dist}} \, \|p_{\pi_i} - p_{\pi_j}\|_2, \quad d_{\text{pair}} = 16.
+  \end{equation}
+\end{itemize}
+
+Two pilot experiments on the $30$ validation instances checked this modeling before the final tests. First, allowing worsening moves strongly degrades \code{position_random} on validation (from $13.477\%$ with repeat masking and $13.878\%$ without it, up to $17.837\%$), because random moves immediately destroy the structure of the nearest-neighbor tour. Second, at $50\,000$ steps on seed~\code{101}, a \code{MaskablePPO} with a flat \code{MlpPolicy} reaches $17.803\%$ ($137.0$\,s) and loses to single-move random selection ($13.477\%$), whereas \code{PairwisePositionPolicy} reaches $5.407\%$ ($218.9$\,s), then $4.342\%$ at $80\,000$ steps in the full training run.
+
+% ============================================================================
+% SECTION 3: TECHNICAL CHOICES
+% ============================================================================
+\section{Technical choices: environment, algorithms and hyperparameters}
+
+\subsection{Instance splits and reference solver}
+
+\begin{sloppypar}
+All seeds, environment parameters and algorithm settings are in \file{configs/experiment.toml}. To be fully independent of execution order, each instance is drawn with \code{np.random.SeedSequence((split_seed, size, index))} in three disjoint splits:
+\end{sloppypar}
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Training:} online generation of sizes drawn uniformly from $\{20, \dots, 50\}$ (agent seeds \code{101, 202, 303, 404, 505}).
+  \item \textbf{Validation:} $10$ fixed instances for each size in $\{20, 35, 50\}$ ($30$ instances, seed \code{41001}), used only for tuning and for selecting the best checkpoint.
+  \item \textbf{Final test (held out):} $100$ fixed instances per size in $\{20, 35, 50\}$ ($300$ instances, seed \code{82001}), never consulted during development or for choosing hyperparameters.
+\end{itemize}
+
+The \textbf{Google OR-Tools} solver uses the initial strategy \code{PATH_CHEAPEST_ARC} followed by \code{GUIDED_LOCAL_SEARCH} (\file{tsp_rl/reference.py}) on integer distances $\operatorname{rint}(d \times 10^6)$, with the deterministic stopping criterion \code{solution_limit = 1000} rather than a wall-clock time limit that depends on the hardware. The $330$ reference tours (validation and test) are stored in a cache keyed by the SHA-256 hash of the exact coordinates.
+
+\subsection{Comparison methods and agent configuration}
+
+Four non-learned baselines complete the study. The two stochastic controls (\code{random} and \code{position_random}) are evaluated on exactly the $5$ seeds (\code{101..505}) to match the variance estimate of the RL agents:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{\code{2opt}:} deterministic heuristic that always applies the best \code{2opt} improvement.
+  \item \textbf{\code{random} (5 seeds):} uniform draw of one operator among $\{\code{2opt}, \code{relocate}, \code{swap}\}$.
+  \item \textbf{\code{vnd} (\textit{Variable Neighborhood Descent}):} classical deterministic heuristic that scans \code{2opt} until exhaustion, then \code{relocate}, then \code{swap}, going back to \code{2opt} after any improvement.
+  \item \textbf{\code{position_random} (5 seeds):} uniform draw of a valid move among the actions allowed by the \code{PositionTSPEnv} mask.
+\end{enumerate}
+
+The RL agents rely on \code{Stable-Baselines3} (\code{2.3.2}) and \code{sb3-contrib} (\code{2.3.0}) with single-core CPU PyTorch (\code{torch.set_num_threads(1)}), each trained for $100\,000$ steps ($500$ episodes of $200$ iterations) per seed (Table~\ref{tab:hparams}). For PPO and Position-PPO, \code{n_steps = 2000} aligns each \textit{on-policy} batch with $10$ complete episodes, and validation runs strictly after the update (\code{_on_rollout_start}), with its duration subtracted from the training time. A preliminary pilot on seed~\code{101} showed that with the default \code{ent_coef = 0.0}, PPO quickly collapses onto the constant action \code{2opt} ($2.872\%$ on validation), so the entropy coefficient was set to \code{ent_coef = 0.01}, which preserves operator switching ($2.326\%$ on validation).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Hyperparameters of the RL agents (\file{configs/experiment.toml}).}
+\label{tab:hparams}
+\begin{tabularx}{\linewidth}{|p{3.4cm}|X|X|X|}
+\hline
+\textbf{Parameter} & \textbf{DQN} & \textbf{PPO} & \textbf{Position-PPO} \\
+\hline
+Implementation & SB3 \code{DQN} (\code{MlpPolicy}) & SB3 \code{PPO} (\code{MlpPolicy}) & \code{MaskablePPO} (\code{PairwisePositionPolicy}) \\
+\hline
+Training budget & $100\,000$ steps & $100\,000$ steps & $100\,000$ steps \\
+\hline
+Discount $\gamma$ & $1.0$ & $1.0$ & $1.0$ \\
+\hline
+Learning rate & $10^{-4}$ & $3 \times 10^{-4}$ & $3 \times 10^{-4}$ \\
+\hline
+Validation & every $10\,000$ steps & every $10\,000$ steps & every $20\,000$ steps \\
+\hline
+Batch size & $32$ & $100$ & $100$ \\
+\hline
+Other settings & \code{buffer_size} $= 10^6$, \code{learning_starts} $= 100$, \code{target_update} $= 10\,000$, $\epsilon_{\text{final}} = 0.05$ (fraction $0.1$) & \code{n_steps} $= 2\,000$, \code{n_epochs} $= 10$, $\lambda_{\text{GAE}} = 0.95$, $\varepsilon_{\text{clip}} = 0.2$, \code{ent_coef} $= 0.01$, \code{vf_coef} $= 0.5$, \code{max_grad_norm} $= 0.5$ & \code{n_steps} $= 2\,000$, \code{n_epochs} $= 10$, $\lambda_{\text{GAE}} = 0.95$, $\varepsilon_{\text{clip}} = 0.2$, \code{ent_coef} $= 0.01$, \code{max_size} $= 50$, \code{node_dim} $= 32$, \code{pair_dim} $= 16$ \\
+\hline
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+% SECTION 4: EXPERIMENTS AND RESULTS
+% ============================================================================
+\section{Experiments and results}
+
+All tables and figures below are produced automatically from the test CSV files by \code{python -m scripts.make_report_assets results/test_*.csv}.
+
+\subsection{Main metric: final gap to OR-Tools and hypothesis tests}
+
+Table~\ref{tab:main_gap} reports the mean final gaps to OR-Tools and their $95\%$ confidence intervals over the $100$ held-out instances per size, and Table~\ref{tab:paired} summarizes the paired bootstrap tests. Figure~\ref{fig:gap_dist} shows the spread of the per-instance gaps for the operator-selection suite.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Main metric: mean final gap (\%) to OR-Tools after $200$ iterations ($100$ instances per size; multi-seed methods are averaged over $5$ seeds per instance).}
+\label{tab:main_gap}
+\begin{tabular}{|l|r|c|c||r|c|c|}
+\hline
+ & \multicolumn{3}{c||}{\textbf{Operator-selection suite (full scan)}} & \multicolumn{3}{c|}{\textbf{Position-selection suite (1 move / step)}} \\
+\cline{2-7}
+\textbf{Size} & \textbf{Method} & \textbf{Gap (\%)} & \textbf{95\% CI (\%)} & \textbf{Method} & \textbf{Gap (\%)} & \textbf{95\% CI (\%)} \\
+\hline
+\multirow{5}{*}{$20$ cities}
+  & \code{2opt}            & $1.218$ & $[0.798,\; 1.692]$ & \code{position_random} & $7.985$ & $[7.042,\; 8.958]$ \\
+\cline{2-7}
+  & \code{random} (5 seeds)  & $0.951$ & $[0.642,\; 1.311]$ & \code{position_ppo} (5 seeds) & $\mathbf{1.694}$ & $[1.352,\; 2.050]$ \\
+\cline{2-7}
+  & \code{vnd}             & $\mathbf{0.634}$ & $[0.334,\; 0.982]$ & \multicolumn{3}{c|}{} \\
+\cline{2-4}
+  & \code{dqn} (5 seeds)     & $0.683$ & $[0.378,\; 1.035]$ & \multicolumn{3}{c|}{} \\
+\cline{2-4}
+  & \code{ppo} (5 seeds)     & $1.074$ & $[0.728,\; 1.467]$ & \multicolumn{3}{c|}{} \\
+\hline
+\multirow{5}{*}{$35$ cities}
+  & \code{2opt}            & $2.598$ & $[1.983,\; 3.257]$ & \code{position_random} & $18.297$ & $[16.746,\; 19.827]$ \\
+\cline{2-7}
+  & \code{random} (5 seeds)  & $2.498$ & $[2.004,\; 3.023]$ & \code{position_ppo} (5 seeds) & $\mathbf{4.614}$ & $[4.107,\; 5.150]$ \\
+\cline{2-7}
+  & \code{vnd}             & $\mathbf{1.817}$ & $[1.340,\; 2.362]$ & \multicolumn{3}{c|}{} \\
+\cline{2-4}
+  & \code{dqn} (5 seeds)     & $1.898$ & $[1.414,\; 2.432]$ & \multicolumn{3}{c|}{} \\
+\cline{2-4}
+  & \code{ppo} (5 seeds)     & $2.834$ & $[2.347,\; 3.345]$ & \multicolumn{3}{c|}{} \\
+\hline
+\multirow{5}{*}{$50$ cities}
+  & \code{2opt}            & $3.344$ & $[2.828,\; 3.868]$ & \code{position_random} & $20.342$ & $[19.204,\; 21.493]$ \\
+\cline{2-7}
+  & \code{random} (5 seeds)  & $2.940$ & $[2.521,\; 3.345]$ & \code{position_ppo} (5 seeds) & $\mathbf{6.998}$ & $[6.418,\; 7.590]$ \\
+\cline{2-7}
+  & \code{vnd}             & $\mathbf{2.666}$ & $[2.219,\; 3.110]$ & \multicolumn{3}{c|}{} \\
+\cline{2-4}
+  & \code{dqn} (5 seeds)     & $2.702$ & $[2.265,\; 3.152]$ & \multicolumn{3}{c|}{} \\
+\cline{2-4}
+  & \code{ppo} (5 seeds)     & $3.112$ & $[2.694,\; 3.546]$ & \multicolumn{3}{c|}{} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.3pt}
+\caption{Paired bootstrap comparisons ($10\,000$ resamples, $100$ instances per size). A difference $\Delta < 0$ favors the left-hand method; ties make up the rest of the Worse / Better count out of $100$.}
+\label{tab:paired}
+\begin{tabular}{|r|l|r|c|c|r|}
+\hline
+\textbf{Cities} & \textbf{Comparison} & \textbf{Diff. (pp)} & \textbf{95\% CI} & \textbf{Verdict} & \textbf{Worse/Better} \\
+\hline
+\multicolumn{6}{|l|}{\textit{Operator-selection suite}} \\
+\hline
+20 & \textbf{H1:} \code{dqn - 2opt}     & $-0.534$ & $[-0.892,\; -0.247]$ & \textbf{Supported} & $2 / 31$ \\
+20 & \textbf{H2:} \code{dqn - random}   & $-0.268$ & $[-0.524,\; -0.037]$ & \textbf{Supported} & $29 / 37$ \\
+20 & \textbf{H1-PPO:} \code{ppo - 2opt} & $-0.143$ & $[-0.424,\; +0.140]$ & Not supported & $16 / 41$ \\
+20 & \textbf{H2-PPO:} \code{ppo - random}& $+0.123$ & $[-0.050,\; +0.308]$ & Not supported & $44 / 25$ \\
+20 & \code{dqn - vnd} (expl.)     & $+0.049$ & $[+0.003,\; +0.118]$ & --- & $7 / 2$ \\
+20 & \code{ppo - dqn} (expl.)     & $+0.391$ & $[+0.127,\; +0.707]$ & --- & $40 / 17$ \\
+\hline
+35 & \textbf{H1:} \code{dqn - 2opt}     & $-0.700$ & $[-0.990,\; -0.444]$ & \textbf{Supported} & $10 / 42$ \\
+35 & \textbf{H2:} \code{dqn - random}   & $-0.600$ & $[-1.000,\; -0.233]$ & \textbf{Supported} & $31 / 52$ \\
+35 & \textbf{H1-PPO:} \code{ppo - 2opt} & $+0.235$ & $[-0.259,\; +0.726]$ & Not supported & $43 / 39$ \\
+35 & \textbf{H2-PPO:} \code{ppo - random}& $+0.336$ & $[+0.033,\; +0.645]$ & Not supported & $57 / 32$ \\
+35 & \code{dqn - vnd} (expl.)     & $+0.081$ & $[+0.037,\; +0.132]$ & --- & $25 / 2$ \\
+35 & \code{ppo - dqn} (expl.)     & $+0.936$ & $[+0.546,\; +1.351]$ & --- & $59 / 24$ \\
+\hline
+50 & \textbf{H1:} \code{dqn - 2opt}     & $-0.642$ & $[-0.874,\; -0.434]$ & \textbf{Supported} & $6 / 57$ \\
+50 & \textbf{H2:} \code{dqn - random}   & $-0.238$ & $[-0.579,\; +0.102]$ & Not supported & $41 / 50$ \\
+50 & \textbf{H1-PPO:} \code{ppo - 2opt} & $-0.232$ & $[-0.614,\; +0.138]$ & Not supported & $41 / 54$ \\
+50 & \textbf{H2-PPO:} \code{ppo - random}& $+0.172$ & $[-0.156,\; +0.484]$ & Not supported & $59 / 40$ \\
+50 & \code{dqn - vnd} (expl.)     & $+0.037$ & $[-0.012,\; +0.089]$ & --- & $18 / 3$ \\
+50 & \code{ppo - dqn} (expl.)     & $+0.410$ & $[+0.089,\; +0.740]$ & --- & $62 / 32$ \\
+\hline
+\multicolumn{6}{|l|}{\textit{Separate position-selection suite (1 candidate / iteration)}} \\
+\hline
+20 & \textbf{H\_pos:} \code{position_ppo - position_random} & $-6.291$ & $[-7.225,\; -5.387]$ & \textbf{Supported} & $5 / 95$ \\
+35 & \textbf{H\_pos:} \code{position_ppo - position_random} & $-13.683$& $[-15.186,\; -12.297]$& \textbf{Supported} & $1 / 98$ \\
+50 & \textbf{H\_pos:} \code{position_ppo - position_random} & $-13.345$& $[-14.353,\; -12.325]$& \textbf{Supported} & $0 / 100$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_distribution.png}
+\caption{Per-instance distribution of the final gaps to OR-Tools (operator-selection suite). The minimum values reach $-0.592\%$ at $35$ cities and $-2.836\%$ at $50$ cities, confirming that the heuristics occasionally beat OR-Tools (\code{solution_limit = 1000}).}
+\label{fig:gap_dist}
+\end{figure}
+
+\subsection{Per-seed results and training cost}
+
+Training durations are reported separately from evaluation time in Table~\ref{tab:seeds}. The historical DQN logs measure combined training + validation time ($72.7$\,s on average), whereas PPO ($66.7$\,s of pure training and $19.8$\,s of validation) and Position-PPO ($414.4$\,s of pure training and $21.4$\,s of validation) separate the two phases.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Detailed per-seed results (checkpoint selected on validation and final test gaps).}
+\label{tab:seeds}
+\begin{tabular}{|l|r|r|r|r|r|r|r|}
+\hline
+\textbf{Agent} & \textbf{Seed} & \textbf{Selected step} & \textbf{Val. (\%)} & \textbf{20 c. (\%)} & \textbf{35 c. (\%)} & \textbf{50 c. (\%)} & \textbf{Train / Val (s)} \\
+\hline
+\code{dqn} & 101 & $90\,000$ & $2.272$ & $0.698$ & $1.897$ & $2.757$ & $62.8$ (total) / --- \\
+\code{dqn} & 202 & $20\,000$ & $2.287$ & $0.686$ & $1.873$ & $2.666$ & $76.4$ (total) / --- \\
+\code{dqn} & 303 & $50\,000$ & $2.277$ & $0.678$ & $1.843$ & $2.693$ & $72.3$ (total) / --- \\
+\code{dqn} & 404 & $30\,000$ & $2.277$ & $0.634$ & $1.916$ & $2.698$ & $76.2$ (total) / --- \\
+\code{dqn} & 505 & $50\,000$ & $2.272$ & $0.721$ & $1.960$ & $2.699$ & $75.8$ (total) / --- \\
+\hline
+\code{ppo} & 101 & $30\,000$ & $2.326$ & $1.171$ & $3.211$ & $3.200$ & $91.5$ / $24.4$ \\
+\code{ppo} & 202 & $100\,000$& $2.277$ & $\mathbf{0.634}$ & $\mathbf{1.886}$ & $\mathbf{2.669}$ & $64.0$ / $18.4$ \\
+\code{ppo} & 303 & $20\,000$ & $2.328$ & $1.178$ & $3.274$ & $3.139$ & $61.6$ / $16.7$ \\
+\code{ppo} & 404 & $80\,000$ & $2.326$ & $1.171$ & $3.199$ & $3.210$ & $59.5$ / $20.1$ \\
+\code{ppo} & 505 & $40\,000$ & $2.872$ & $1.218$ & $2.598$ & $3.344$ & $56.8$ / $19.4$ \\
+\hline
+\code{position_ppo} & 101 & $80\,000$ & $4.342$ & $1.938$ & $5.377$ & $7.698$ & $500.6$ / $22.0$ \\
+\code{position_ppo} & 202 & $80\,000$ & $4.838$ & $2.048$ & $4.408$ & $7.421$ & $404.1$ / $21.3$ \\
+\code{position_ppo} & 303 & $100\,000$& $4.172$ & $1.756$ & $4.559$ & $\mathbf{6.224}$ & $384.2$ / $20.9$ \\
+\code{position_ppo} & 404 & $60\,000$ & $4.517$ & $1.512$ & $4.718$ & $6.983$ & $383.8$ / $20.9$ \\
+\code{position_ppo} & 505 & $80\,000$ & $4.476$ & $\mathbf{1.217}$ & $\mathbf{4.007}$ & $6.662$ & $399.2$ / $22.2$ \\
+\hline
+\end{tabular}
+\end{table}
+
+The five DQN runs converge to very stable gaps ($0.634\%$ to $0.721\%$ at $20$ cities; $2.666\%$ to $2.757\%$ at $50$ cities). PPO, by contrast, shows high variance: only seed~\code{202} reaches the level of \code{vnd} ($0.634\%$, $1.886\%$, $2.669\%$). In the position extension, seed~\code{505} reaches $1.217\%$ at $20$ cities, matching \code{2opt} ($1.218\%$) with $170\times$ fewer evaluations.
+
+\subsection{Secondary metrics: tour length and gap over the iterations}
+
+Table~\ref{tab:length_prog} traces the raw mean length from the initial nearest-neighbor tour ($L_0$) up to $t = 200$. Figures~\ref{fig:len_full} to~\ref{fig:pos_gap} show the full and early trajectories, in raw length and in relative gap, for both experimental suites.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Mean tour length at key iterations (\file{length_summary.csv}), from $L_0$ (nearest neighbor) to $t=200$, compared with OR-Tools ($L_{\text{OR-Tools}}$).}
+\label{tab:length_prog}
+\begin{tabular}{|r|l|r|r|r|r|r|r|r|r|}
+\hline
+\textbf{Cities} & \textbf{Method} & \textbf{$L_0$ (NN)} & \textbf{$t=1$} & \textbf{$t=10$} & \textbf{$t=20$} & \textbf{$t=50$} & \textbf{$t=200$} & \textbf{$L_{\text{OR-Tools}}$} & \textbf{Red. (\%)} \\
+\hline
+\multirow{7}{*}{20}
+  & \code{2opt}            & $4.5113$ & $4.2528$ & $3.9019$ & $3.9001$ & $3.9001$ & $3.9001$ & \multirow{7}{*}{$3.8504$} & $13.55\%$ \\
+  & \code{random}          & $4.5113$ & $4.2863$ & $3.9035$ & $3.8889$ & $3.8887$ & $3.8887$ & & $13.80\%$ \\
+  & \code{vnd}             & $4.5113$ & $4.2528$ & $3.8839$ & $3.8766$ & $3.8766$ & $\mathbf{3.8766}$ & & $\mathbf{14.07\%}$ \\
+  & \code{dqn}             & $4.5113$ & $4.2528$ & $3.8986$ & $3.8955$ & $3.8833$ & $3.8784$ & & $14.03\%$ \\
+  & \code{ppo}             & $4.5113$ & $4.2536$ & $3.9765$ & $3.9757$ & $3.9757$ & $3.8937$ & & $13.69\%$ \\
+  \cline{2-8}\cline{10-10}
+  & \code{position_random} & $4.5113$ & $4.5090$ & $4.4771$ & $4.4466$ & $4.3719$ & $4.1601$ & & $7.78\%$ \\
+  & \code{position_ppo}    & $4.5113$ & $4.4406$ & $4.1941$ & $4.0991$ & $4.0095$ & $3.9174$ & & $13.16\%$ \\
+\hline
+\multirow{7}{*}{35}
+  & \code{2opt}            & $6.0009$ & $5.7130$ & $5.0005$ & $4.9944$ & $4.9944$ & $4.9944$ & \multirow{7}{*}{$4.8682$} & $16.77\%$ \\
+  & \code{random}          & $6.0009$ & $5.7495$ & $5.0629$ & $4.9957$ & $4.9887$ & $4.9887$ & & $16.87\%$ \\
+  & \code{vnd}             & $6.0009$ & $5.7130$ & $4.9857$ & $4.9567$ & $4.9567$ & $\mathbf{4.9567}$ & & $\mathbf{17.40\%}$ \\
+  & \code{dqn}             & $6.0009$ & $5.7130$ & $4.9920$ & $4.9789$ & $4.9652$ & $4.9607$ & & $17.33\%$ \\
+  & \code{ppo}             & $6.0009$ & $5.7057$ & $5.1735$ & $5.1494$ & $5.1493$ & $5.0051$ & & $16.59\%$ \\
+  \cline{2-8}\cline{10-10}
+  & \code{position_random} & $6.0009$ & $5.9991$ & $5.9859$ & $5.9725$ & $5.9230$ & $5.7587$ & & $4.04\%$ \\
+  & \code{position_ppo}    & $6.0009$ & $5.9325$ & $5.5794$ & $5.4463$ & $5.2889$ & $5.0936$ & & $15.12\%$ \\
+\hline
+\multirow{7}{*}{50}
+  & \code{2opt}            & $7.0239$ & $6.7275$ & $5.9397$ & $5.9153$ & $5.9153$ & $5.9153$ & \multirow{7}{*}{$5.7232$} & $15.78\%$ \\
+  & \code{random}          & $7.0239$ & $6.8078$ & $6.0370$ & $5.9077$ & $5.8915$ & $5.8915$ & & $16.12\%$ \\
+  & \code{vnd}             & $7.0239$ & $6.7275$ & $5.9328$ & $5.8766$ & $5.8763$ & $\mathbf{5.8763}$ & & $\mathbf{16.34\%}$ \\
+  & \code{dqn}             & $7.0239$ & $6.7275$ & $5.9370$ & $5.8977$ & $5.8827$ & $5.8783$ & & $16.31\%$ \\
+  & \code{ppo}             & $7.0239$ & $6.7669$ & $6.1792$ & $6.1214$ & $6.1193$ & $5.9023$ & & $15.97\%$ \\
+  \cline{2-8}\cline{10-10}
+  & \code{position_random} & $7.0239$ & $7.0213$ & $7.0139$ & $7.0061$ & $6.9863$ & $6.8873$ & & $1.95\%$ \\
+  & \code{position_ppo}    & $7.0239$ & $6.9455$ & $6.6329$ & $6.5170$ & $6.3444$ & $6.1232$ & & $12.82\%$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/length_by_iteration.png}
+\caption{Mean tour length over $200$ iterations (operator selection), bounded by the nearest-neighbor start (\code{nn_start}) and the OR-Tools reference (\code{or_tools}).}
+\label{fig:len_full}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/length_by_iteration_early.png}
+\caption{Close-up of the first $50$ iterations (mean length, operator selection).}
+\label{fig:len_early}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_by_iteration.png}
+\caption{Mean gap (\%) to OR-Tools over all $200$ iterations (operator selection).}
+\label{fig:gap_full}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_by_iteration_early.png}
+\caption{Mean gap (\%) over the first $50$ iterations (operator selection).}
+\label{fig:gap_early}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/position_length_by_iteration.png}
+\caption{Mean tour length over $200$ single moves (position-selection suite).}
+\label{fig:pos_len}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/position_gap_by_iteration.png}
+\caption{Mean gap (\%) to OR-Tools over $200$ single moves (position-selection suite).}
+\label{fig:pos_gap}
+\end{figure}
+
+\subsection{Secondary metrics: inference time, search effort and operator dynamics}
+
+Tables~\ref{tab:resources} and~\ref{tab:optima} give, respectively, the median inference time per episode (single CPU core) with the mean number of candidates evaluated, and the iteration at which the baselines converge to a local optimum. Figure~\ref{fig:tradeoff} relates final quality to evaluation cost, while Figure~\ref{fig:op_choices} and Table~\ref{tab:applied} compare the raw frequency of operator selection with that of the moves that actually improved the tour.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Median inference time per episode and mean number of candidate moves evaluated (\file{resource_summary.csv}).}
+\label{tab:resources}
+\begin{tabular}{|r|l|l|r|r|}
+\hline
+\textbf{Cities} & \textbf{Suite} & \textbf{Method} & \textbf{Median / episode (ms)} & \textbf{Candidate moves evaluated} \\
+\hline
+\multirow{7}{*}{20}
+  & Operator & \code{2opt}            & $\mathbf{13.9}$ & $34\,000$ \\
+  & Operator & \code{random}          & $29.2$ & $47\,942$ \\
+  & Operator & \code{vnd}             & $27.2$ & $38\,114$ \\
+  & Operator & \code{dqn}             & $35.4$ & $50\,526$ \\
+  & Operator & \code{ppo}             & $48.1$ & $49\,447$ \\
+  \cline{2-5}
+  & Position  & \code{position_random} & $14.0$ & $\mathbf{200}$ \\
+  & Position  & \code{position_ppo}    & $141.7$& $\mathbf{200}$ \\
+\hline
+\multirow{7}{*}{35}
+  & Operator & \code{2opt}            & $\mathbf{16.5}$ & $112\,000$ \\
+  & Operator & \code{random}          & $39.7$ & $154\,232$ \\
+  & Operator & \code{vnd}             & $40.5$ & $119\,603$ \\
+  & Operator & \code{dqn}             & $42.6$ & $167\,332$ \\
+  & Operator & \code{ppo}             & $54.5$ & $159\,167$ \\
+  \cline{2-5}
+  & Position  & \code{position_random} & $\mathbf{12.3}$ & $\mathbf{200}$ \\
+  & Position  & \code{position_ppo}    & $139.7$ & $\mathbf{200}$ \\
+\hline
+\multirow{7}{*}{50}
+  & Operator & \code{2opt}            & $\mathbf{18.3}$ & $235\,000$ \\
+  & Operator & \code{random}          & $58.2$ & $319\,884$ \\
+  & Operator & \code{vnd}             & $53.6$ & $246\,736$ \\
+  & Operator & \code{dqn}             & $52.2$ & $348\,272$ \\
+  & Operator & \code{ppo}             & $62.6$ & $331\,706$ \\
+  \cline{2-5}
+  & Position  & \code{position_random} & $\mathbf{12.8}$ & $\mathbf{200}$ \\
+  & Position  & \code{position_ppo}    & $133.8$ & $\mathbf{200}$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Iteration at which the classical methods reach the relevant local optimum (\file{baseline_optimum_summary.csv}).}
+\label{tab:optima}
+\begin{tabular}{|r|l|r|r|r|r|}
+\hline
+\textbf{Cities} & \textbf{Method} & \textbf{Episodes} & \textbf{Reached} & \textbf{Median step} & \textbf{Last step} \\
+\hline
+20 & \code{2opt}   & $100$ & $100$ & $5.0$  & $13$ \\
+20 & \code{vnd}    & $100$ & $100$ & $8.0$  & $17$ \\
+20 & \code{random} & $500$ & $500$ & $11.0$ & $33$ \\
+\hline
+35 & \code{2opt}   & $100$ & $100$ & $9.0$  & $15$ \\
+35 & \code{vnd}    & $100$ & $100$ & $12.0$ & $22$ \\
+35 & \code{random} & $500$ & $500$ & $16.0$ & $52$ \\
+\hline
+50 & \code{2opt}   & $100$ & $100$ & $11.0$ & $19$ \\
+50 & \code{vnd}    & $100$ & $100$ & $15.0$ & $25$ \\
+50 & \code{random} & $500$ & $500$ & $19.0$ & $51$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/gap_vs_evaluations.png}
+\caption{Trade-off between mean final gap and mean number of candidates evaluated (logarithmic horizontal axis).}
+\label{fig:tradeoff}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/report_assets/operator_choices.png}
+\caption{Share of the operators chosen over the $200$ iterations (\code{dqn}, \code{ppo}, \code{position_ppo}). These curves include the \textit{no-op} steps on tours that have already converged.}
+\label{fig:op_choices}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Total operator selections vs.\ moves that actually improved the tour (\file{operator_applied_summary.csv}, $300\,000$ steps per agent on the test set).}
+\label{tab:applied}
+\begin{tabular}{|l|l|r|r|r|r|}
+\hline
+\textbf{Agent} & \textbf{Operator} & \textbf{Total choices} & \textbf{Total share (\%)} & \textbf{Applied moves} & \textbf{Applied share (\%)} \\
+\hline
+\multirow{3}{*}{\code{dqn}}
+  & \code{2opt}     & $98\,695$  & $32.90\%$ & $10\,095$ & $\mathbf{81.46\%}$ \\
+  & \code{relocate} & $131\,492$ & $43.83\%$ & $2\,214$  & $17.87\%$ \\
+  & \code{swap}     & $69\,813$  & $23.27\%$ & $83$      & $0.67\%$ \\
+\hline
+\multirow{3}{*}{\code{ppo}}
+  & \code{2opt}     & $136\,262$ & $45.42\%$ & $6\,007$  & $40.66\%$ \\
+  & \code{relocate} & $116\,518$ & $38.84\%$ & $8\,766$  & $\mathbf{59.34\%}$ \\
+  & \code{swap}     & $47\,220$  & $15.74\%$ & $0$       & $0.00\%$ \\
+\hline
+\multirow{3}{*}{\code{position_ppo}}
+  & \code{2opt}     & $211\,505$ & $70.50\%$ & $9\,654$  & $\mathbf{88.33\%}$ \\
+  & \code{relocate} & $80\,460$  & $26.82\%$ & $1\,204$  & $11.02\%$ \\
+  & \code{swap}     & $8\,035$   & $2.68\%$  & $72$      & $0.66\%$ \\
+\hline
+\end{tabular}
+\end{table}
+
+% ============================================================================
+% SECTION 5: ANALYSIS
+% ============================================================================
+\section{Analysis: hypothesis outcomes, failure cases and limits}
+
+\subsection{Hypothesis outcomes}
+
+Hypothesis \textbf{H1-DQN} is supported at all three tested sizes: DQN significantly improves on \code{2opt} by $-0.534$, $-0.700$ and $-0.642$\,pp at $20$, $35$ and $50$ cities, and is beaten on only $2$, $10$ and $6$ of the $100$ instances respectively (Table~\ref{tab:paired}). The control hypothesis \textbf{H2-DQN} is supported at $20$ ($-0.268$\,pp) and $35$ cities ($-0.600$\,pp); at $50$ cities the mean difference remains favorable ($-0.238$\,pp, better on $50$ instances against $41$), but the confidence interval $[-0.579,\, +0.102]$ includes zero, so we cannot formally conclude that DQN does better than chance at $50$ cities.
+
+For the \textbf{PPO} variant of operator selection, \textbf{H1-PPO} and \textbf{H2-PPO} are both rejected at all three sizes: the agent fails to beat \code{2opt}, stays behind \code{random} at $35$ and $50$ cities, and is consistently outperformed by \code{dqn} ($+0.391$, $+0.936$ and $+0.410$\,pp). The exploratory comparison with \code{vnd} also shows that this simple deterministic multi-neighborhood strategy gets the best mean scores of the operator suite ($0.634\%$, $1.817\%$, $2.666\%$), slightly ahead of DQN while evaluating $29\%$ fewer candidates at $50$ cities ($246\,736$ against $348\,272$).
+
+Finally, in the separate one-candidate-per-step suite, hypothesis \textbf{H\_pos} is strongly supported at all three sizes: \code{position_ppo} beats \code{position_random} by $-6.291$, $-13.683$ and $-13.345$\,pp, winning on $95/100$, $98/100$ and $100/100$ instances.
+
+\subsection{Interpreting the behaviors and failure cases}
+
+\subsubsection*{Actual behavior of DQN and the visual bias of \textit{no-op} steps}
+Figure~\ref{fig:op_choices} suggests heavy use of \code{relocate} ($43.8\%$) and \code{swap} ($23.3\%$) over the full length of DQN episodes. However, Table~\ref{tab:applied} shows that among the moves that \emph{actually improve} the tour, DQN applies \textbf{81.46\% \code{2opt}}, \textbf{17.87\% \code{relocate}} and only \textbf{0.67\% \code{swap}}. The agent has therefore learned an ordering close to VND (\code{2opt} first to remove crossings, then \code{relocate} for local adjustments). Once a joint local optimum is reached around iterations $20$--$45$, every action yields zero reward, and each seed settles on an arbitrary default action in the saturated state (\code{swap} for seeds \code{202/303}, \code{relocate} for \code{404/505}, \code{2opt} for \code{101}), which raises the number of candidates evaluated without any gain on the tour.
+
+\subsubsection*{Seed-by-seed diagnosis of PPO's failure}
+The applied moves explain precisely why PPO is unstable at $100\,000$ steps. Seed~\code{202} learns an effective near-VND policy ($2\,274$ \code{2opt} moves and $210$ \code{relocate} moves applied, reaching $0.634\%$, $1.886\%$, $2.669\%$). In contrast, seeds \code{101}, \code{303} and \code{404} initially lock onto \code{relocate} ($\approx 2\,850$ moves applied) and stall on a high plateau until the time feature $(T-t)/T$ belatedly triggers a switch to \code{2opt} ($\approx 500$ moves applied around iterations $85$--$105$ and $150$--$170$, visible in Figure~\ref{fig:gap_full}). Seed~\code{505} applies only \code{2opt} ($2\,222$ moves) and matches the results of pure \code{2opt} exactly ($1.218\%$, $2.598\%$, $3.344\%$). Algorithmically, DQN's \textit{off-policy} replay buffer keeps the rare plateau-escape transitions, whereas PPO's \textit{on-policy} learning loses these signals between batches of $2\,000$ steps.
+
+\subsubsection*{Horizon saturation and the quality--work--latency trade-off}
+On full neighborhoods, $100\%$ of the classical methods' episodes provably reach their local optimum by iteration~$19$ for \code{2opt}, $25$ for \code{vnd} and $52$ for \code{random} (Table~\ref{tab:optima}); the $200$-step budget is therefore not binding without a perturbation operator, and the methods differ mainly in the first $50$ iterations (Figures~\ref{fig:len_early} and~\ref{fig:gap_early}). By contrast, \code{position_ppo} keeps shortening the tour throughout the episode (Figures~\ref{fig:pos_len} and~\ref{fig:pos_gap}), with its median last improving move at steps \textbf{93} ($n=20$), \textbf{143} ($n=35$) and \textbf{155} ($n=50$).
+
+As Figure~\ref{fig:tradeoff} shows, \code{position_ppo} reaches $1.694\%$ at $20$ cities (and $1.217\%$ for seed~\code{505}) while evaluating only \textbf{200 candidates} in total, against $34\,000$ for \code{2opt} ($170\times$ fewer) and $348\,272$ for DQN at $50$ cities ($1\,741\times$ fewer). In return, evaluating the pairwise neural network raises the median inference time to $133.8$--$141.7$\,ms per episode, against $13.9$--$18.3$\,ms for the vectorized matrix computation of \code{2opt} (Table~\ref{tab:resources}).
+
+\subsection{Limits of the study}
+
+Four limits bound the scope of these conclusions:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Instance class and initialization:} the experiments use uniform points in $[0,1]^2$ with $n \le 50$, initialized only by nearest neighbor from city~$0$; generalization to structured instances (clusters, TSPLIB) or larger sizes remains to be shown.
+  \item \textbf{No diversification mechanism:} rejecting non-improving moves in \code{TSPEnv} traps all full-scan methods in their first joint local optimum before step~$52$.
+  \item \textbf{Heuristic reference:} OR-Tools under \code{solution_limit = 1000} can be beaten on large instances (down to $-2.836\%$ at $50$ cities), a reminder that the reference is not a certified exact optimum.
+  \item \textbf{Budget and time measurement:} CPU times depend on machine load, the time measured for DQN includes its validation phase (unlike PPO and Position-PPO), and the training budget was set to $100\,000$ steps so that everything stays runnable on a laptop without a GPU.
+\end{enumerate}
+
+% ============================================================================
+% SECTION 6: CONCLUSION AND FUTURE WORK
+% ============================================================================
+\section{Conclusion and future work}
+
+\subsection{Key takeaways}
+
+Under a strictly identical budget of $200$ iterations on the Euclidean TSP ($20$ to $50$ cities), our experiments show that a \textbf{DQN} agent selecting improvement operators significantly outperforms classical \code{2opt} local search at all three sizes and beats the random control at $20$ and $35$ cities. This performance comes from learning a sequence close to \code{vnd} (\code{2opt} then \code{relocate}), although the deterministic \code{vnd} heuristic remains slightly better, with no training phase and a lower search cost. Under the same CPU budget of $100\,000$ steps, \textbf{PPO} turns out to be too unstable from one seed to the next to compete at operator selection. In the advanced position-selection extension, however, \textbf{\code{Position-PPO}} with the bilinear \code{PairwisePositionPolicy} architecture clearly outperforms single-move random selection ($6.3$ to $13.7$\,pp gap) and strikes a remarkable trade-off between tour quality and the number of neighborhood evaluations.
+
+\subsection{Future work}
+
+With more development time, four extensions would address the main limits identified:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Add a perturbation operator:} a controlled perturbation (such as a \textit{double-bridge} move) would let the agents escape local optima after iteration~$25$ and make the $200$-iteration constraint truly discriminating.
+  \item \textbf{Signal the current failure in the \code{TSPEnv} state:} adding three binary flags that say whether each operator has just failed on the current tour would remove the cost of repeated \textit{no-op} steps and make immediate switching easier to learn.
+  \item \textbf{Stabilize PPO for operator selection:} evaluate pre-training by behavioral cloning on VND trajectories, or a gradual annealing of \code{ent_coef} over more steps, to avoid the initial lock-in.
+  \item \textbf{Enrich the graph encoding of \code{Position-PPO}:} replace the global mean pooling of \code{PairwisePositionPolicy} with multi-head attention layers over the $k$ nearest neighbors (following Kool et al., 2019 and da Costa et al., 2020) and extend training beyond $100\,000$ steps to reduce the remaining gap at $35$ and $50$ cities.
+\end{enumerate}
+
+% ============================================================================
+% REFERENCES
+% ============================================================================
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
+  \item Lu et al.\ (ICLR 2020 submission, OpenReview \code{BJe1334YDH}), \emph{A Learning-Based Iterative Method for Solving Vehicle Routing Problems}.
+  \item Jakob Kallestad (University of Bergen, September 2021), \emph{Developing an Intelligent Hyperheuristic for Combinatorial Optimization Problems using Deep Reinforcement Learning}.
+  \item Paulo Roberto de O. da Costa, Jason Rhuggenaath, Yingqian Zhang, Alp Akcay (ACML 2020, \code{arXiv:2004.01608}), \emph{Learning 2-opt Heuristics for the Traveling Salesman Problem via Deep Reinforcement Learning}.
+  \item Fabio Pardo, Arash Tavakoli, Vitaly Levdik, Petar Kormushev (\code{arXiv:1712.00378}), \emph{Time Limits in Reinforcement Learning}.
+  \item Kool, van Hoof and Welling (2019), \emph{Attention, Learn to Solve Routing Problems!}.
+  \item Kwon et al.\ (2020), \emph{POMO: Policy Optimization with Multiple Optima for Reinforcement Learning}.
+  \item Schulman et al.\ (2017), \emph{Proximal Policy Optimization Algorithms}.
+\end{enumerate}
+
+% ============================================================================
+% TECHNICAL APPENDIX
+% ============================================================================
+\clearpage
+\appendix
+\section{Technical appendix: reproducibility and software checks}
+
+\subsection{Repository structure}
+
+\begin{sloppypar}
+All experiments were run on CPU without a GPU, with dependencies pinned in \file{requirements.txt} (\code{numpy==1.26.4}, \code{gymnasium==0.29.1}, \code{torch==2.3.1+cpu}, \code{stable-baselines3==2.3.2}, \code{sb3-contrib==2.3.0}, \code{ortools==9.10.4067}, \code{scipy==1.13.1}, \code{pandas==2.2.2}, \code{matplotlib==3.9.0}). Table~\ref{tab:modules} lists the modules and scripts.
+\end{sloppypar}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Main modules and scripts of the repository.}
+\label{tab:modules}
+\begin{tabularx}{\linewidth}{|p{5.5cm}|X|}
+\hline
+\textbf{File} & \textbf{Role} \\
+\hline
+\file{configs/experiment.toml} & Disjoint seeds, budget ($200$), hyperparameters and bootstrap. \\
+\hline
+\file{tsp_rl/instances.py} & $[0,1]^2$ generation, Euclidean matrix and nearest-neighbor start. \\
+\hline
+\file{tsp_rl/operators.py} & Vectorized \code{2opt}, \code{relocate} and \code{swap} neighborhoods, exact gains and move application. \\
+\hline
+\file{tsp_rl/environment.py} & Shared \code{TSPEnv} environment ($8$ features, $200$ steps, then termination). \\
+\hline
+\file{tsp_rl/baselines.py} & \code{TwoOptPolicy}, \code{RandomPolicy}, \code{VNDPolicy} and \code{PositionRandomPolicy} policies. \\
+\hline
+\file{tsp_rl/reference.py} & Deterministic OR-Tools solver (\code{solution_limit = 1000}) and SHA-256 cache. \\
+\hline
+\file{tsp_rl/position_env.py} & \code{PositionTSPEnv} environment ($4\,850$ masked pairs, 1 move/step). \\
+\hline
+\file{tsp_rl/position_policy.py} & \code{PairwisePositionPolicy} architecture for \code{MaskablePPO}. \\
+\hline
+\file{scripts/train.py} & Single-core training (\code{dqn}, \code{ppo}, \code{position_ppo}) and checkpoint selection on validation. \\
+\hline
+\file{scripts/evaluate.py} & Full evaluation on validation/test (1 row per instance and iteration). \\
+\hline
+\file{scripts/make_report_assets.py} & CSV checks, paired bootstrap, tables and plots. \\
+\hline
+\end{tabularx}
+\end{table}
+
+\subsection{Automated checks}
+
+Running \code{pytest -q} passes all $38$ unit and integration tests, which cover:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \file{tests/test_operators.py}: exact agreement of the vectorized neighborhoods and of \code{move_gain} with brute-force enumeration;
+  \item \file{tests/test_environment.py} and \file{tests/test_position_env.py}: horizon invariants, reward telescoping, rejection of non-finite coordinates and per-seed reproducibility in \code{TSPEnv} and \code{PositionTSPEnv};
+  \item \file{tests/test_evaluation.py}: fair starting conditions, OR-Tools determinism and multi-seed evaluations;
+  \item \file{tests/test_training.py}: hyperparameter compliance, and model saving and reloading;
+  \item \file{tests/test_report_assets.py}: CSV integrity checks and generation of summaries and figures.
+\end{itemize}
+Static checks (\code{ruff check .} and \code{ruff format --check .}) pass without warnings on all Python files.
+
+\end{document}

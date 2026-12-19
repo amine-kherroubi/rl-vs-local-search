@@ -1,0 +1,1101 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+
+\usetheme{moloch}
+% Pure white instead of moloch's black!2, so that the matplotlib figures, saved
+% on white, show no visible box.
+\molochcolors{normal text bg=white}
+
+\usepackage[semibold,light]{FiraSans}
+\usepackage{FiraMono}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{ragged2e}
+\usepackage{etoolbox}
+\usepackage{pifont}
+\usepackage{appendixnumberbeamer} % backup slides are not counted in the page total
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+
+\graphicspath{{../results/report_assets/}}
+
+% Ragged-right paragraph column (avoids underfull boxes in narrow table cells).
+\newcolumntype{L}[1]{>{\RaggedRight\hyphenpenalty=10000\exhyphenpenalty=10000\arraybackslash}p{#1}}
+% Full-width tables (not those inside a column): in a table of n columns framed
+% by @{}, F{share}{n} (text) and N{share}{n} (numbers) take share percent of the
+% text width left after the gaps, so shares adding up to 100 span exactly the
+% text width, from margin to margin.
+\newcommand{\sharewidth}[2]{\dimexpr(\textwidth-2\tabcolsep*(#2-1))*#1/100\relax}
+\newcolumntype{F}[2]{L{\sharewidth{#1}{#2}}}
+\newcolumntype{N}[2]{>{\RaggedLeft\arraybackslash}p{\sharewidth{#1}{#2}}}
+
+% Moloch prints the page number through beamer's page number template, which
+% the footline below uses too; it shows n/N, and nothing on backup slides.
+\setbeamertemplate{page number in head/foot}{\insertframenumber/\inserttotalframenumber}
+\setbeamerfont{page number in head/foot}{size=\scriptsize}
+
+% Left and right margin of the text, also used by the footline.
+\newlength{\deckmargin}
+\setlength{\deckmargin}{0.72cm}
+\setbeamersize{text margin left=\deckmargin, text margin right=\deckmargin}
+
+% The deck's colours are moloch's beamer colours: accent is its orange (alerted
+% text; here also the rules and diagram outlines), accentdark the fill of its
+% standout frame (frame titles, sub-headings, title and section frames),
+% bodytext its text colour, muted the colour of its institute line, and
+% accentlight the light tint of its filled blocks (10% of the text colour).
+{\usebeamercolor{normal text}\usebeamercolor{alerted text}%
+  \usebeamercolor{institute}\usebeamercolor{standout}}
+\colorlet{accent}{alerted text.fg}
+\colorlet{accentdark}{standout.bg}
+\colorlet{accentlight}{normal text.fg!10!normal text.bg}
+\colorlet{bodytext}{normal text.fg}
+\colorlet{muted}{institute.fg}
+
+\setbeamercolor{frametitle}{fg=accentdark}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
+
+\defbeamertemplate{frametitle}{deck}{
+  \vspace*{0.5cm}
+  \usebeamerfont{frametitle}
+  \usebeamercolor[fg]{frametitle}
+  \insertframetitle
+  \par
+  \vspace{0.1cm}
+  {\color{accent}\rule{\textwidth}{1pt}}
+  \vspace{0.1cm}
+}
+
+\defbeamertemplate{footline}{deck}{%
+  \begin{beamercolorbox}[wd=\paperwidth, sep=0pt]{footline}
+    \hspace*{\deckmargin}%
+    \usebeamerfont{page number in head/foot}%
+    \hfill%
+    \usebeamertemplate*{page number in head/foot}%
+    \hspace*{\deckmargin}%
+    \vspace{0.7cm}%
+  \end{beamercolorbox}%
+}
+
+\setbeamertemplate{frametitle}[deck]
+\setbeamertemplate{footline}[deck]
+
+% Moloch leaves \appendix alone, so backup slides keep the frame title and
+% footline above; this hook only removes their page number.
+\AtBeginDocument{%
+  \apptocmd{\appendix}{%
+    \setbeamertemplate{page number in head/foot}{}%
+  }{}{\errmessage{Cannot patch \string\appendix: backup slides would show a page number}}%
+}
+
+% Beamer's \appendix names its PDF bookmark \translate{Appendix}, which
+% hyperref cannot put in a PDF string: keep only the word.
+\pdfstringdefDisableCommands{\def\translate#1{#1}}
+
+% Lists are never nested in this deck, so only the first level is styled. The
+% bullet is beamer's default triangle, at a fixed size.
+\setbeamerfont{itemize/enumerate body}{size=\small}
+\setbeamertemplate{itemize item}{\scriptsize\raise1.2pt\hbox{\donotcoloroutermaths$\blacktriangleright$}}
+% List geometry in absolute units: the indent of the item text, and the gap
+% between a bullet (or number) and its text.
+\setlength{\leftmargini}{14.5pt}
+\setlength{\labelsep}{9.4pt}
+% Space above and below a center environment (plots, title and section
+% frames); every list sets its own.
+\setlength{\topsep}{0.15em}
+
+\setbeamerfont{title}{size=\LARGE, series=\bfseries}
+\setbeamerfont{subtitle}{size=\large}
+\setbeamerfont{author}{size=\normalsize}
+\setbeamerfont{date}{size=\footnotesize}
+\setbeamerfont{section title}{size=\Large, series=\bfseries}
+
+\AtBeginSection[]{
+  {
+    \setbeamercolor{background canvas}{bg=accentdark}
+    \begin{frame}[plain]
+      \vfill
+      \begin{center}
+        {\usebeamerfont{section title}%
+         \color{white}%
+         \insertsectionhead}
+
+        \vspace{0.22cm}
+
+        {\color{accent}\rule{0.18\textwidth}{1pt}}
+      \end{center}
+      \vfill
+    \end{frame}
+  }
+}
+
+% Building blocks of a slide. Between two independent blocks the deck leaves
+% \vspace{0.35cm}; between a block and what belongs to it (a note, a legend, or
+% a table that an item introduces) it leaves \vspace{0.25cm}.
+
+% Sub-heading inside a slide (one style for every label).
+\newcommand{\sublabel}[1]{{\color{accentdark}\textbf{#1}}\par\vspace{0.15cm}}
+
+% A centred table in footnote size; the optional argument is the row spacing
+% (\arraystretch), 1.2 unless given.
+\newenvironment{slidetable}[1][1.2]{%
+  \par\centering\footnotesize\renewcommand{\arraystretch}{#1}%
+}{\par}
+
+% A centred note in small muted text: the caption of a table or a plot, a
+% legend, or a remark.
+\newcommand{\slidenote}[1]{{\centering\scriptsize\color{muted}#1\par}}
+
+% A wide plot, centred, its height capped at a fraction #2 of the text height
+% so that it leaves room for the text around it. The optional argument adds
+% graphicx keys, such as a crop.
+\newcommand{\slidefigure}[3][]{%
+  \begin{center}
+    \includegraphics[#1, width=\linewidth, height=#2\textheight, keepaspectratio]{#3}
+  \end{center}%
+}
+
+% One entry of a reference slide: the number at the left margin, the text
+% after it, and wrapped lines aligned with the start of the text.
+\newcommand{\refentry}[2]{%
+  \par\noindent\hangindent=2.4em\hangafter=1%
+  \makebox[2.4em][l]{\color{muted}[#1]}#2\par\vspace{0.15cm}}
+
+% Names used on many slides; \mbox keeps each one on a single line.
+\newcommand{\optwoopt}{\mbox{2-opt}}
+\newcommand{\oprelocate}{\textit{relocate}}
+\newcommand{\opswap}{\textit{swap}}
+\newcommand{\positionppo}{\mbox{Position-PPO}}
+\newcommand{\positionrandom}{\mbox{Position-Random}}
+% Verdict of a hypothesis test: confidence interval entirely below 0, or not.
+\newcommand{\verdictyes}{\ding{51}}
+\newcommand{\verdictno}{\ding{55}}
+
+% In the move diagrams, thin edges stay in the tour, dashed edges leave it, and
+% thick edges in the accent colour enter it.
+\tikzset{
+  city/.style={circle, fill=bodytext, inner sep=0pt, minimum size=4.5pt},
+  kept/.style={draw=muted, line width=0.7pt},
+  removed/.style={draw=muted, line width=0.7pt, dashed},
+  added/.style={draw=accent, line width=1.6pt},
+}
+
+% One improving move of each operator on a small tour. The shared bounding box
+% gives the three panels the same size.
+\newcommand{\figtwoopt}{%
+  \begin{tikzpicture}[scale=0.75]
+    \path[use as bounding box] (-0.2,-0.75) rectangle (2.2,1.95);
+    \coordinate (a) at (0,0);   \coordinate (b) at (2,1.2);
+    \coordinate (c) at (0,1.2); \coordinate (d) at (2,0);
+    \coordinate (h) at (1,1.8); \coordinate (l) at (1,-0.6);
+    \draw[kept] (b) -- (h) -- (c);
+    \draw[kept] (d) -- (l) -- (a);
+    \draw[removed] (a) -- (b);
+    \draw[removed] (c) -- (d);
+    \draw[added] (a) -- (c);
+    \draw[added] (b) -- (d);
+    \foreach \corner in {a, b, c, d, h, l} {\node[city] at (\corner) {};}
+  \end{tikzpicture}}
+
+\newcommand{\figrelocate}{%
+  \begin{tikzpicture}[scale=0.75]
+    \path[use as bounding box] (-0.2,-0.75) rectangle (2.2,1.95);
+    \coordinate (p) at (0,1.4);  \coordinate (q) at (2,1.4);
+    \coordinate (u) at (0,-0.2); \coordinate (v) at (2,-0.2);
+    \coordinate (m) at (1,0.45);
+    \draw[kept] (p) -- (u);
+    \draw[kept] (q) -- (v);
+    \draw[removed] (p) -- (m) -- (q);
+    \draw[removed] (u) -- (v);
+    \draw[added] (p) -- (q);
+    \draw[added] (u) -- (m) -- (v);
+    \foreach \corner in {p, q, u, v} {\node[city] at (\corner) {};}
+    \node[city, fill=accent] at (m) {};
+  \end{tikzpicture}}
+
+\newcommand{\figswap}{%
+  \begin{tikzpicture}[scale=0.75]
+    \path[use as bounding box] (-0.2,-0.75) rectangle (2.2,1.95);
+    \coordinate (a) at (0,1.4);  \coordinate (b) at (2,1.4);
+    \coordinate (c) at (0,-0.2); \coordinate (d) at (2,-0.2);
+    \coordinate (m1) at (1,0.2); \coordinate (m2) at (1,1.0);
+    \draw[kept] (a) -- (c);
+    \draw[kept] (b) -- (d);
+    \draw[removed] (a) -- (m1) -- (b);
+    \draw[removed] (c) -- (m2) -- (d);
+    \draw[added] (a) -- (m2) -- (b);
+    \draw[added] (c) -- (m1) -- (d);
+    \foreach \corner in {a, b, c, d} {\node[city] at (\corner) {};}
+    \foreach \corner in {m1, m2} {\node[city, fill=accent] at (\corner) {};}
+  \end{tikzpicture}}
+
+\newcommand{\legendremoved}{%
+  \tikz[baseline=-0.6ex]{\draw[removed] (0,0) -- (0.55,0);}}
+\newcommand{\legendadded}{%
+  \tikz[baseline=-0.6ex]{\draw[added] (0,0) -- (0.55,0);}}
+
+% Style of the interaction loop below: box and xbox (twice as wide) share one
+% height, font, corner radius and line width; lab sets the arrow labels.
+\tikzset{
+  >={Stealth[length=5.5pt,width=4.5pt]},
+  box/.style={rectangle, rounded corners=3pt, draw=accent, line width=0.8pt,
+    fill=accentlight, text=bodytext, font=\footnotesize, align=center,
+    inner sep=3pt, text width=2.8cm, minimum height=1.25cm},
+  xbox/.style={box, text width=5.6cm},
+  lab/.style={text width=2.8cm, align=center, font=\scriptsize,
+    text=bodytext, inner sep=3pt},
+  flow/.style={->, thick, accent},
+}
+
+% Interaction loop of the operator-selection environment. The gap between the
+% two boxes holds the labels of the arrows.
+\newcommand{\figloop}{%
+  \begin{tikzpicture}
+    \node[box] (agent) {\textbf{Agent}\\DQN or PPO};
+    \node[xbox, right=3.2cm of agent] (env)
+      {\textbf{Environment}\\applies the best move of the chosen operator,
+        if it shortens the tour};
+    \draw[flow] ([yshift=0.3cm]agent.east) --
+      node[lab, above] {action $a_t$ (an operator)} ([yshift=0.3cm]env.west);
+    \draw[flow] ([yshift=-0.3cm]env.west) --
+      node[lab, below] {next state $s_{t+1}$ and reward $r_t$}
+      ([yshift=-0.3cm]agent.east);
+  \end{tikzpicture}}
+
+% Explicit breaks keep each noun phrase on one line; PDF metadata gets spaces.
+\title{Combining Reinforcement Learning\texorpdfstring{\\}{ }%
+  and Local Search on the\texorpdfstring{\\}{ }%
+  Traveling Salesman Problem}
+\author{%
+  \texorpdfstring{%
+    \textbf{Mohamed El Amine Kherroubi} \qquad \textbf{Mounir Sofiane Mostefai}
+    \qquad \textbf{Ouail Chabane}%
+  }%
+  {Mohamed El Amine Kherroubi, Mounir Sofiane Mostefai, Ouail Chabane}%
+}
+\date{December~13, 2026}
+
+\begin{document}
+
+% ==================================================================
+% TITLE
+% ==================================================================
+{
+\setbeamercolor{background canvas}{bg=accentdark}
+\setbeamercolor{title}{fg=white}
+\setbeamercolor{subtitle}{fg=white}
+\setbeamercolor{author}{fg=white}
+\setbeamercolor{date}{fg=white}
+
+\begin{frame}[plain]
+  \vfill
+  \begin{center}
+    {\usebeamerfont{title}\usebeamercolor[fg]{title}\inserttitle\par}
+
+    \vspace{0.35cm}
+
+    {\usebeamerfont{subtitle}\usebeamercolor[fg]{subtitle}\insertsubtitle\par}
+
+    \vspace{0.5cm}
+
+    {\color{accent}\rule{\textwidth}{1pt}}
+
+    \vspace{1cm}
+
+    {\usebeamerfont{author}\usebeamercolor[fg]{author}\insertauthor\par}
+
+    \vspace{1.4cm}
+
+    {\usebeamerfont{date}\usebeamercolor[fg]{date}\insertdate\par}
+  \end{center}
+  \vfill
+\end{frame}
+}
+
+% Written for an audience that knows the TSP, local search, DQN, and PPO.
+% Height budget: every frame body stays well under the space between the
+% title rule and the page number.
+
+% ==================================================================
+% OUTLINE
+% ==================================================================
+\begin{frame}{Outline}
+
+\begin{enumerate}
+  \item \textbf{Problem} (3 slides)
+  \item \textbf{Modeling} (2 slides)
+  \item \textbf{Experimental protocol} (2 slides)
+  \item \textbf{Results} (4 slides)
+  \item \textbf{Analysis} (3 slides)
+  \item \textbf{Advanced extension} (3 slides)
+  \item \textbf{Limits and conclusion} (3 slides)
+  \item \textbf{References} (1 slide)
+\end{enumerate}
+
+\end{frame}
+
+% ==================================================================
+% PART 1: the problem, the operators, the research question, and the
+% hypotheses with their decision rule. Sources: [1] to [5].
+% ==================================================================
+\section{Problem}
+% ==================================================================
+
+\begin{frame}{Improving a tour step by step}
+
+\begin{itemize}
+  \item \textbf{TSP:} the shortest tour that visits each of the $n$ cities once
+  \item \textbf{Local search:} start from a complete tour, then shorten it with small moves
+\end{itemize}
+
+\vspace{0.35cm}
+
+\begin{columns}[onlytextwidth]
+\begin{column}{0.32\textwidth}
+\centering
+\figtwoopt\par
+\textbf{\optwoopt{}:} reverses a segment
+\end{column}
+\begin{column}{0.32\textwidth}
+\centering
+\figrelocate\par
+\textbf{\oprelocate{}:} moves a city
+\end{column}
+\begin{column}{0.32\textwidth}
+\centering
+\figswap\par
+\textbf{\opswap{}:} exchanges two cities
+\end{column}
+\end{columns}
+
+\vspace{0.25cm}
+
+\slidenote{\legendremoved\ edge removed \qquad \legendadded\ edge added}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item At each iteration, an operator applies its \textbf{best move:} the one in its whole \emph{neighborhood}
+    that shortens the tour the most
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Research question}
+
+``Does an RL agent that chooses tour-improvement operations do better than classical local search, with the
+same number of iterations?''
+
+\vspace{0.35cm}
+
+\sublabel{Two families of reinforcement learning methods in combinatorial optimization~[1]}
+\begin{itemize}
+  \item \textbf{Construction:} the agent builds a solution from scratch, for example~[1, 2]
+  \item \textbf{Improvement:} the agent guides a local search, for example~[3] on the TSP and~[4] on
+    vehicle routing (CVRP)
+  \item Our agent belongs to the second family: at each iteration, it chooses which operator to apply
+  \item Lu et al.~[4] and Kallestad~[5] already learn this choice, on vehicle routing and scheduling
+    problems; we study it on the TSP
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Testable hypotheses}
+
+\sublabel{Main metric, to minimize: the gap to OR-Tools after 200 iterations}
+{\centering $\text{gap} = 100 \times (L_{200} - L_{\text{OR-Tools}}) / L_{\text{OR-Tools}}$ (\%)\par}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item \textbf{H1:} on average, the agent (DQN or PPO) has a lower gap than \optwoopt{} local search
+  \item \textbf{H2:} on average, the agent has a lower gap than a random choice of operator
+  \item Three operators may be enough to beat \optwoopt{}: H2 checks that the gain comes from learning
+\end{itemize}
+
+\vspace{0.35cm}
+
+\sublabel{Decision rule, fixed before the experiment}
+\begin{itemize}
+  \item For each size $n \in \{20, 35, 50\}$: 95\% confidence interval (CI) of the mean gap difference
+    (agent $-$ \optwoopt{} or random)
+  \item The hypothesis is supported if the whole CI is below 0
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% PART 2: the environment: an episode, the state, the action, and the
+% reward. Sources: [4], [5], and [6].
+% ==================================================================
+\section{Modeling}
+% ==================================================================
+
+\begin{frame}{An episode: 200 operator choices}
+
+{\centering
+\figloop\par}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item \textbf{Start:} the tour is initialized with the nearest-neighbor heuristic
+  \item \textbf{Non-improving best move:} the tour does not change, as in classical local search, but the
+    iteration is used up
+  \item \textbf{End:} after exactly $T = 200$ iterations, for all methods
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{State, action and reward}
+
+\begin{slidetable}
+\begin{tabular}{@{}F{14}{3} F{40}{3} F{46}{3}@{}}
+\toprule
+ & \textbf{Choice} & \textbf{Reason} \\
+\midrule
+State (8 values) & $L_t / L_0$: relative length & Same scale from 20 to 50 cities \\
+ & For each operator: last gain obtained and gain over the last 10 iterations, divided by $L_0$ & Shows
+which operators are still useful; Lu et al.~[4] and Kallestad~[5] also put recent actions and their
+effects in the state \\
+ & Remaining budget $(T - t)/T$ & Without
+the remaining budget, the state is not Markovian~[6] \\
+\midrule
+Action & \optwoopt{}, \oprelocate{} or \opswap{}, applied at its best move & The choice the agent
+must learn \\
+\midrule
+Reward & $r_t = L_t - L_{t+1} \ge 0$, with $\gamma = 1$ & $\sum_{t=0}^{199} r_t = L_0 - L_{200}$:
+maximizing the return means minimizing the final length; $\gamma = 1$ is possible because the horizon is
+finite~[6] \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\end{frame}
+
+% ==================================================================
+% PART 3: the protocol: one environment, three instance sets, the
+% reference, the seeds, and the five methods. Sources: [7] for DQN, [8] for PPO.
+% ==================================================================
+\section{Experimental protocol}
+% ==================================================================
+
+\begin{frame}{A fair comparison}
+
+\begin{itemize}
+  \item A single environment for all methods: shared instances, start and budget
+  \item Cities drawn uniformly in the square $[0,1]^2$, in three disjoint instance sets:
+\end{itemize}
+
+\vspace{0.25cm}
+
+\begin{slidetable}
+\begin{tabular}{@{}F{18}{3} F{50}{3} F{32}{3}@{}}
+\toprule
+\textbf{Set} & \textbf{Instances} & \textbf{Role} \\
+\midrule
+Training & new at each episode, $n$ uniform in $\{20, \dots, 50\}$ & learning \\
+Validation & 30: 10 per size $n \in \{20, 35, 50\}$ & tuning, model selection \\
+Test & 300: 100 per size $n \in \{20, 35, 50\}$ & final evaluation only \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item \textbf{Reference:} OR-Tools, with guided local search
+  \item Fixed seeds for the instances, the agents and the bootstrap
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Compared methods}
+
+\begin{slidetable}
+\begin{tabular}{@{}F{14}{3} F{74}{3} N{12}{3}@{}}
+\toprule
+\textbf{Method} & \textbf{Operator chosen at each iteration} & \textbf{Seeds} \\
+\midrule
+\optwoopt{} & always \optwoopt{} & --- \\
+Random & drawn uniformly among the three & 5 \\
+VND & \optwoopt{} until it fails, then \oprelocate{}, then \opswap{}; back to \optwoopt{} after each
+improvement & --- \\
+DQN~[7] & the one with the highest estimated $Q$ value & 5 \\
+PPO~[8] & the most likely under the learned policy & 5 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item VND (\emph{Variable Neighborhood Descent}): classical rule, no learning
+  \item DQN and PPO: 100\,000 training steps per seed; we keep the model with the lowest validation gap
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% PART 4: results on the test instances: final gaps, hypothesis tests, the
+% gap over the 200 iterations, and the computing cost.
+% ==================================================================
+\section{Results}
+% ==================================================================
+
+\begin{frame}{Final gap to OR-Tools on the test instances}
+
+\begin{columns}[onlytextwidth]
+\begin{column}{0.42\textwidth}
+\begin{slidetable}
+\begin{tabular}{@{}L{0.34\linewidth} r r r@{}}
+\toprule
+\textbf{Method} & $n = 20$ & $n = 35$ & $n = 50$ \\
+\midrule
+\optwoopt{} & 1.22 & 2.60 & 3.34 \\
+Random & 0.95 & 2.50 & 2.94 \\
+VND & \textbf{0.63} & \textbf{1.82} & \textbf{2.67} \\
+DQN & 0.68 & 1.90 & 2.70 \\
+PPO & 1.07 & 2.83 & 3.11 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Mean gap (\%) after 200 iterations, over 100~instances per size. Random, DQN and PPO: mean of
+the 5~seeds per instance.}
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{itemize}
+  \item On average, DQN does better than \optwoopt{} and Random at all three sizes
+  \item VND, a fixed rule, has the lowest gap at all three sizes
+  \item On average, PPO does worse than Random at all three sizes
+  \item Starting from the nearest neighbor, each method shortens the tour by 13.5 to 17.4\% on average
+\end{itemize}
+\end{column}
+\end{columns}
+
+\end{frame}
+
+\begin{frame}{Hypothesis tests}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{22}{4} N{26}{4} N{26}{4} N{26}{4}@{}}
+\toprule
+\textbf{Comparison} & $n = 20$ & $n = 35$ & $n = 50$ \\
+\midrule
+H1: DQN $-$ \optwoopt{} & $-0.53$ [$-0.89$, $-0.25$] \verdictyes & $-0.70$ [$-0.99$, $-0.44$] \verdictyes & $-0.64$ [$-0.87$, $-0.43$] \verdictyes \\
+H2: DQN $-$ Random & $-0.27$ [$-0.52$, $-0.04$] \verdictyes & $-0.60$ [$-1.00$, $-0.23$] \verdictyes & $-0.24$ [$-0.58$, $+0.10$] \verdictno \\
+H1: PPO $-$ \optwoopt{} & $-0.14$ [$-0.42$, $+0.14$] \verdictno & $+0.24$ [$-0.26$, $+0.73$] \verdictno & $-0.23$ [$-0.61$, $+0.14$] \verdictno \\
+H2: PPO $-$ Random & $+0.12$ [$-0.05$, $+0.31$] \verdictno & $+0.34$ [$+0.03$, $+0.64$] \verdictno & $+0.17$ [$-0.16$, $+0.48$] \verdictno \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Mean gap difference in percentage points (pp) [95\% CI]; a negative value favors the agent.
+\verdictyes{}: CI entirely below 0.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item Over 100 instances per size, DQN beats \optwoopt{}
+  \item H2 for DQN at 50 cities: the CI contains 0, so no conclusion
+  \item PPO is significantly worse than DQN at all three sizes
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Gap over the 200 iterations}
+
+\slidefigure{0.45}{gap_by_iteration}
+
+\slidenote{Mean gap to OR-Tools after each iteration, on the test instances.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item On average, \optwoopt{}, Random, VND and DQN achieve more than 97\% of their length reduction
+    within 20 iterations; at that point, DQN is behind Random at 20 cities
+  \item PPO's curve stalls for a long time, then drops around iterations 85--110 and 150--170
+\end{itemize}
+
+\end{frame}
+
+% The times come from two runs of the evaluation: 2-opt, VND, and DQN from
+% the first; Random (5 seeds) and PPO from the second, marked with a dagger.
+% Ratios are taken only within one run. Training times are totals (learning
+% plus validation); the backup slides split them.
+\begin{frame}{Computing cost of the five methods}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Moves evaluated / episode}} & \multicolumn{2}{c}{\textbf{Time / episode (ms)}} & \textbf{Training} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Method} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{per seed (s)} \\
+\midrule
+\optwoopt{} & 34\,000 & 235\,000 & 13.9 & 18.3 & --- \\
+Random$^\dagger$ & 47\,942 & 319\,884 & 29.2 & 58.2 & --- \\
+VND & 38\,114 & 246\,736 & 27.2 & 53.6 & --- \\
+DQN & 50\,526 & 348\,272 & 35.4 & 52.2 & 73 \\
+PPO$^\dagger$ & 49\,447 & 331\,706 & 48.1 & 62.6 & 86 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Test instances: mean moves, median times; training: total duration, mean over the 5~seeds.
+$^\dagger$Second measurement run: times comparable only with each other.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item Per episode, DQN takes 2.5 to 2.9 times as long as \optwoopt{}
+  \item Training DQN or PPO takes less than a minute and a half per seed on average
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% PART 5: why the methods behave as they do: DQN's operator choices, PPO's
+% dependence on the seed, and the local optimum reached early.
+% ==================================================================
+\section{Analysis}
+% ==================================================================
+
+\begin{frame}{DQN learns a rule close to VND, without beating it}
+
+% The third panel (position_ppo) belongs to the extension, presented later, so
+% it is cropped. The PNG is 18 in wide (150 dpi, three panels of about 6 in);
+% the cut, 11.97 in from the left, falls in the margin between the second and
+% third panels.
+\slidefigure[trim=0 0 6.03in 0, clip]{0.45}{operator_choices}
+
+\slidenote{On the test instances, share of each operator among the choices, more than 95\% of which have no
+effect.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item DQN follows the VND order: \optwoopt{} first, then \oprelocate{}
+  \item Moves applied by DQN: 81.5\% \optwoopt{}, 17.9\% \oprelocate{} and 0.7\% \opswap{}
+  \item VND stays better than DQN at 20 and 35 cities, not significantly at 50
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{PPO: a result that depends on the seed}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{20}{5} N{11}{5} N{11}{5} N{11}{5} F{47}{5}@{}}
+\toprule
+\textbf{PPO seed} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Moves applied (300 test episodes)} \\
+\midrule
+202 & 0.63 & 1.89 & 2.67 & 2\,274 \optwoopt{} and 210 \oprelocate{} \\
+505 & 1.22 & 2.60 & 3.34 & 2\,222 \optwoopt{}, nothing else \\
+101 & 1.17 & 3.21 & 3.20 & 501 \optwoopt{} and 2\,858 \oprelocate{} \\
+303 & 1.18 & 3.27 & 3.14 & 514 \optwoopt{} and 2\,834 \oprelocate{} \\
+404 & 1.17 & 3.20 & 3.21 & 496 \optwoopt{} and 2\,864 \oprelocate{} \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Final gap (\%) on the test instances. DQN, 5~seeds: 0.63--0.72, 1.84--1.96 and 2.67--2.76.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item One seed approaches the level of VND; another applies only \optwoopt{} and gets exactly its
+    results; three rely mostly on \oprelocate{}
+  \item These three seeds switch to \optwoopt{} late (\texttt{ppo} panel of the previous figure)
+  \item Just before, only the remaining budget changes in the state: it triggers this switch
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{A local optimum reached well before 200 iterations}
+
+\begin{slidetable}
+\begin{tabular}{@{}F{40}{4} N{20}{4} N{20}{4} N{20}{4}@{}}
+\toprule
+\textbf{Method} & $n = 20$ & $n = 35$ & $n = 50$ \\
+\midrule
+\optwoopt{} & 5 (13) & 9 (15) & 11 (19) \\
+VND & 8 (17) & 12 (22) & 15 (25) \\
+Random & 11 (33) & 16 (52) & 19 (51) \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Iteration at which all the method's operators have failed on the current tour, which can then no
+longer change: median (maximum) over the test episodes.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item For these three methods, every tour is frozen by iteration 52 at the latest
+  \item Reason: each iteration evaluates a whole neighborhood (170 to 2\,400 moves) and applies the best one
+  \item For them, the metric therefore compares the local optimum reached, not the speed of reaching it
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% PART 6: the advanced extension, where the agent also chooses the position
+% of the move: formulation and policy, results with the cost of a
+% single-move iteration, and the gap over the iterations. Source: [3].
+% The details of the action, the state, and the policy are backup slides.
+% ==================================================================
+\section{Advanced extension}
+% ==================================================================
+
+\begin{frame}{The agent chooses the operator and the position}
+
+\begin{itemize}
+  \item \textbf{Action:} a move (operator, $i$, $j$); a mask rules out invalid moves
+  \item Separate study: an iteration evaluates a single move, against 170 to 2\,400 in the main study
+  \item A move is applied only if it shortens the tour
+  \item \textbf{State:} each position of the tour (city, lengths of its two edges), plus the relative length
+    and the remaining budget
+  \item \textbf{Policy (\positionppo{}):} PPO that scores each move from its two positions and the distance
+    between their cities, like da Costa et al.~[3] for \optwoopt{} moves only
+  \item \textbf{Control:} \positionrandom{}, a valid move drawn at random; 5~seeds per method
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{\positionppo{} clearly beats \positionrandom{}}
+
+\begin{slidetable}
+\begin{tabular}{@{}F{19}{4} N{27}{4} N{27}{4} N{27}{4}@{}}
+\toprule
+ & $n = 20$ & $n = 35$ & $n = 50$ \\
+\midrule
+\positionrandom{} & 7.98 & 18.30 & 20.34 \\
+\positionppo{} & 1.69 & 4.61 & 7.00 \\
+Difference & $-6.29$ [$-7.22$, $-5.39$] \verdictyes & $-13.68$ [$-15.19$, $-12.30$] \verdictyes & $-13.34$ [$-14.35$, $-12.32$] \verdictyes \\
+Instances won & 95 out of 100 & 98 out of 100 & 100 out of 100 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Mean gap (\%) on the test instances; difference in pp [95\% CI].}
+
+\vspace{0.35cm}
+
+% Both position methods were timed in the same run, so their times compare;
+% the full cost table is a backup slide.
+\begin{itemize}
+  \item Because of its network, \positionppo{} is 10 to 11 times slower than \positionrandom{}
+  \item Training: about 7 minutes per seed on average
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Gap of \positionppo{} over the iterations}
+
+\slidefigure{0.45}{position_gap_by_iteration}
+
+\slidenote{Mean gap to OR-Tools after each iteration, on the test instances.}
+
+\vspace{0.35cm}
+
+\begin{itemize}
+  \item Here the budget matters: the gap of \positionppo{} is still decreasing at the end of the 200
+    iterations
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% PART 7: limits, conclusion, and what more time would allow. Sources: [2],
+% [4], and [5].
+% ==================================================================
+\section{Limits and conclusion}
+% ==================================================================
+
+\begin{frame}{Limits}
+
+\begin{itemize}
+  \item \textbf{Instances:} uniform points in $[0,1]^2$, $n \le 50$, a single start (nearest neighbor);
+    generalization to TSPLIB, clustered cities and $n > 50$ is not tested
+  \item \textbf{No perturbation:} without worsening moves, full-neighborhood methods stay at the first local
+    optimum; for \optwoopt{}, VND and Random, iterations 53 to 200 have no effect
+  \item \textbf{Heuristic reference:} OR-Tools is not guaranteed optimal; some gaps are negative, down to
+    $-2.8$\% at 50 cities
+  \item \textbf{Training budget:} 100\,000 steps per seed, to fit on a laptop; PPO's instability is
+    established only at this budget
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Conclusion}
+
+\begin{itemize}
+  \item \textbf{Yes for DQN:} at 200 iterations, DQN does better than \optwoopt{} local search at all three
+    sizes (H1), and better than Random (averaged over 5~seeds) at 20 and 35 cities (H2)
+  \item \textbf{But a simple rule does at least as well:} DQN recovers the VND order, \optwoopt{} then
+    \oprelocate{}; VND, without training, is better at 20 and 35 cities (no significant difference at 50)
+  \item \textbf{PPO is not reliable at this budget:} its result depends on the seed, and it supports no
+    hypothesis
+  \item \textbf{Also choosing the position:} \positionppo{} clearly beats \positionrandom{} ($-6.3$
+    to $-13.7$\,pp) with a single move evaluated per iteration
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{With more time}
+
+\begin{itemize}
+  \item \textbf{Add a perturbation:} for example \emph{double-bridge}, after several iterations without
+    gain, as in Lu et al.~[4], so that the 200-iteration budget is put to use
+  \item \textbf{Signal failures in the state:} one flag per operator, ``just failed on the current
+    tour'', to avoid iterations with no effect; Kallestad~[5] uses a similar flag
+  \item \textbf{Stabilize PPO:} more training steps, more exploration early on, or pre-training by
+    imitating VND
+  \item \textbf{Strengthen \positionppo{}:} an attention encoder~[2] and longer training
+  \item \textbf{Test generalization:} TSPLIB instances, clustered cities, $n > 50$
+\end{itemize}
+
+\end{frame}
+
+% ==================================================================
+% PART 8: references, numbered as cited.
+% ==================================================================
+\section{References}
+% ==================================================================
+
+\begin{frame}{References}
+
+{\scriptsize
+\refentry{1}{Y.-D. Kwon, J. Choo, B. Kim, I. Yoon, Y. Gwon, S. Min. \emph{POMO: Policy Optimization with Multiple Optima for Reinforcement Learning}. Advances in Neural Information Processing Systems (NeurIPS), 2020. arXiv:2010.16011.}
+\refentry{2}{W. Kool, H. van Hoof, M. Welling. \emph{Attention, Learn to Solve Routing Problems!} International Conference on Learning Representations (ICLR), 2019. arXiv:1803.08475.}
+\refentry{3}{P. R. de O. da Costa, J. Rhuggenaath, Y. Zhang, A. Akcay. \emph{Learning 2-opt Heuristics for the Traveling Salesman Problem via Deep Reinforcement Learning}. Asian Conference on Machine Learning (ACML), 2020. arXiv:2004.01608.}
+\refentry{4}{H. Lu, X. Zhang, S. Yang. \emph{A Learning-Based Iterative Method for Solving Vehicle Routing Problems}. International Conference on Learning Representations (ICLR), 2020. OpenReview: BJe1334YDH.}
+\refentry{5}{J. Kallestad. \emph{Developing an Intelligent Hyperheuristic for Combinatorial Optimization Problems using Deep Reinforcement Learning}. Master's thesis, University of Bergen, Department of Informatics, September 2021.}
+\refentry{6}{F. Pardo, A. Tavakoli, V. Levdik, P. Kormushev. \emph{Time Limits in Reinforcement Learning}. International Conference on Machine Learning (ICML), Proceedings of Machine Learning Research 80, 2018, pp. 4045--4054. arXiv:1712.00378.}
+\refentry{7}{V. Mnih et al. \emph{Human-level control through deep reinforcement learning}. Nature 518, 2015, pp. 529--533.}
+\refentry{8}{J. Schulman, F. Wolski, P. Dhariwal, A. Radford, O. Klimov. \emph{Proximal Policy Optimization Algorithms}. arXiv:1707.06347, 2017.}
+}
+
+\end{frame}
+
+% ==================================================================
+% PART 9: closing section (just the divider slide, no content frame)
+% ==================================================================
+\section{Thank you}
+% ==================================================================
+
+% ==================================================================
+% BACKUP 1: the details of the protocol left out of the talk, and the
+% agents' hyperparameters. Backup slides are shown only if asked and are not
+% counted in the page total.
+% ==================================================================
+\appendix
+\section{Appendix: experimental protocol}
+% ==================================================================
+
+\begin{frame}{Protocol details}
+
+\begin{itemize}
+  \item \textbf{Start:} nearest-neighbor tour, built from city 0
+  \item \textbf{Non-improving move:} gain $\le 10^{-9}$
+  \item \textbf{End:} the state at $t = T$ is terminal, not truncated, because the remaining budget is part
+    of the state~[6]
+  \item \textbf{Code:} Gymnasium environment; operators in NumPy, checked by exhaustive enumeration
+  \item \textbf{Reference:} OR-Tools, \texttt{PATH\_CHEAPEST\_ARC} then guided local search, up to
+    1\,000 solutions
+  \item \textbf{Agent seeds:} 101, 202, 303, 404 and 505
+  \item \textbf{Tests:} paired bootstrap per instance, 10\,000 resamples
+  \item \textbf{PPO tuning:} entropy coefficient 0.01, chosen on validation; with 0, a first trial always
+    chose \optwoopt{}
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Agent hyperparameters}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{22}{4} F{26}{4} F{26}{4} F{26}{4}@{}}
+\toprule
+ & \textbf{DQN} & \textbf{PPO} & \textbf{\positionppo{}} \\
+\midrule
+Implementation & SB3 \texttt{DQN}, default MLP & SB3 \texttt{PPO}, default MLP & sb3-contrib
+\texttt{MaskablePPO}, pairwise policy \\
+Training steps & 100\,000 & 100\,000 & 100\,000 \\
+Discount $\gamma$ & 1 & 1 & 1 \\
+Learning rate & $10^{-4}$ & $3 \times 10^{-4}$ & $3 \times 10^{-4}$ \\
+Batch size & 32 & 100 & 100 \\
+Validation & every 10\,000 steps & every 10\,000 steps & every 20\,000 steps \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Training on one CPU core. Sources: \texttt{configs/experiment.toml}, \texttt{scripts/train.py}
+and \texttt{tsp\_rl/position\_policy.py}.}
+
+\end{frame}
+
+\begin{frame}{Other agent hyperparameters}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{34}{3} F{36}{3} F{30}{3}@{}}
+\toprule
+\textbf{DQN} & \textbf{PPO} & \textbf{\positionppo{}} \\
+\midrule
+buffer of $10^{6}$ transitions; learning starts after 100 steps; target network updated every
+10\,000 steps; final $\varepsilon$ of 0.05, reached after 10\% of the steps & 2\,000 steps per update; 10
+epochs; $\lambda_{\text{GAE}} = 0.95$; clipping at 0.2; entropy 0.01; value coefficient 0.5;
+gradient norm clipped at 0.5 & same as PPO; $n_{\max} = 50$; encodings of dimension 32; projections of
+dimension 16 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Sources: \texttt{configs/experiment.toml}, \texttt{scripts/train.py} and
+\texttt{tsp\_rl/position\_policy.py}.}
+
+\end{frame}
+
+% ==================================================================
+% BACKUP 2: the results of each agent seed
+% ==================================================================
+\section{Appendix: results}
+% ==================================================================
+
+\begin{frame}{Per-seed results: DQN and PPO}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{15}{8} F{8}{8} N{13}{8} N{12}{8} N{9}{8} N{9}{8} N{9}{8} N{25}{8}@{}}
+\toprule
+\textbf{Agent} & \textbf{Seed} & \textbf{Selected step} & \textbf{Validation} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Training (s)} \\
+\midrule
+DQN & 101 & 90\,000 & 2.27 & 0.70 & 1.90 & 2.76 & 62.8\textsuperscript{*} \\
+& 202 & 20\,000 & 2.29 & 0.69 & 1.87 & 2.67 & 76.4\textsuperscript{*} \\
+& 303 & 50\,000 & 2.28 & 0.68 & 1.84 & 2.69 & 72.3\textsuperscript{*} \\
+& 404 & 30\,000 & 2.28 & 0.63 & 1.92 & 2.70 & 76.2\textsuperscript{*} \\
+& 505 & 50\,000 & 2.27 & 0.72 & 1.96 & 2.70 & 75.8\textsuperscript{*} \\
+\midrule
+PPO & 101 & 30\,000 & 2.33 & 1.17 & 3.21 & 3.20 & 91.5 + 24.4 \\
+& 202 & 100\,000 & 2.28 & 0.63 & 1.89 & 2.67 & 64.0 + 18.4 \\
+& 303 & 20\,000 & 2.33 & 1.18 & 3.27 & 3.14 & 61.6 + 16.7 \\
+& 404 & 80\,000 & 2.33 & 1.17 & 3.20 & 3.21 & 59.5 + 20.1 \\
+& 505 & 40\,000 & 2.87 & 1.22 & 2.60 & 3.34 & 56.8 + 19.4 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Gaps in \%. Selected step: checkpoint with the lowest validation gap. Training: learning +
+validation; \textsuperscript{*}DQN: total duration only.}
+
+\end{frame}
+
+\begin{frame}{Per-seed results: \positionppo{}}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{15}{8} F{8}{8} N{13}{8} N{12}{8} N{9}{8} N{9}{8} N{9}{8} N{25}{8}@{}}
+\toprule
+\textbf{Agent} & \textbf{Seed} & \textbf{Selected step} & \textbf{Validation} & $n = 20$ & $n = 35$ & $n = 50$ & \textbf{Training (s)} \\
+\midrule
+\positionppo{} & 101 & 80\,000 & 4.34 & 1.94 & 5.38 & 7.70 & 500.6 + 22.0 \\
+& 202 & 80\,000 & 4.84 & 2.05 & 4.41 & 7.42 & 404.1 + 21.3 \\
+& 303 & 100\,000 & 4.17 & 1.76 & 4.56 & 6.22 & 384.2 + 20.9 \\
+& 404 & 60\,000 & 4.52 & 1.51 & 4.72 & 6.98 & 383.8 + 20.9 \\
+& 505 & 80\,000 & 4.48 & 1.22 & 4.01 & 6.66 & 399.2 + 22.2 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Gaps in \%. Selected step: checkpoint with the lowest validation gap. Training: learning +
+validation.}
+
+\end{frame}
+
+% Its message is on the main slide that compares Position-PPO with its
+% random control; the 2-opt row gives the move counts of a full neighborhood.
+\begin{frame}{Computing cost of \positionppo{}}
+
+\begin{slidetable}[1.1]
+\begin{tabular}{@{}F{20}{6} N{14}{6} N{14}{6} N{14}{6} N{14}{6} N{24}{6}@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Moves evaluated / episode}} & \multicolumn{2}{c}{\textbf{Time / episode (ms)}} & \textbf{Training} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Method} & $n = 20$ & $n = 50$ & $n = 20$ & $n = 50$ & \textbf{per seed (s)} \\
+\midrule
+\optwoopt{} & 34\,000 & 235\,000 & 13.9 & 18.3 & --- \\
+\midrule
+\positionrandom{}$^\dagger$ & 200 & 200 & 14.0 & 12.8 & --- \\
+\positionppo{}$^\dagger$ & 200 & 200 & 141.7 & 133.8 & 414 + 21 \\
+\bottomrule
+\end{tabular}
+\end{slidetable}
+
+\vspace{0.25cm}
+
+\slidenote{Test instances: mean moves, median times. $^\dagger$Second measurement run: times comparable
+only with each other. Training: mean over the 5~seeds, learning + validation.}
+
+\end{frame}
+
+% ==================================================================
+% BACKUP 3: the details of the advanced extension: action, state, and policy
+% ==================================================================
+\section{Appendix: advanced extension}
+% ==================================================================
+
+\begin{frame}{Advanced extension: action and state}
+
+\begin{itemize}
+  \item \textbf{Action:} (operator, $i$, $j$), i.e.\ 4\,850 actions; the mask keeps the moves valid for
+    $n$ (720 at 20 cities, 4\,800 at 50)
+  \item A rejected move stays masked as long as the tour does not change
+  \item \textbf{State (253 values):} for each of the 50 tour positions (padded if $n < 50$), the city's
+    coordinates, the lengths of its two edges and a validity flag
+  \item The state also contains $L_t/L_0$, $L^\star_t/L_0$ (best length) and $(T-t)/T$
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Advanced extension: policy}
+
+\sublabel{MaskablePPO, 5~seeds}
+\begin{itemize}
+  \item One score per operator $o$ and per pair of positions $(i, j)$:
+\end{itemize}
+\[
+  \ell_o(i, j) = \frac{q_o(h_i)^\top k_o(h_j)}{\sqrt{16}} + b_o + w_o\, d_{ij}
+\]
+\begin{itemize}
+  \item $h_i$ encodes position $i$; $q_o$ and $k_o$ are affine projections of dimension 16; $d_{ij}$ is the
+    distance between the two cities
+  \item Validation trial (50\,000 steps): a standard MLP gets a 17.8\% gap, worse than \positionrandom{}
+    (13.5\%); this policy gets 5.4\%
+\end{itemize}
+
+\end{frame}
+
+\end{document}
