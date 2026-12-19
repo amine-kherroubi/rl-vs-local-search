@@ -1,195 +1,171 @@
-# RL operator selection vs. local search on TSP
+# Reinforcement learning for operator selection in TSP local search
 
-Can an agent that selects improvement operators for a tour outperform a
-conventional local search algorithm when both are given the same number of
-iterations?
+This project asks whether a reinforcement learning agent that picks the next
+local search operator (2-opt, relocate or swap) ends with shorter tours than
+classical local search when both get the same 200 iterations. Instances are
+random Euclidean TSPs with 20 to 50 cities. All methods run in the same
+Gymnasium environment, start from the same nearest-neighbor tour, and are
+compared by their final gap to a tour found by Google OR-Tools.
 
-- **Operator selection (`TSPEnv`):** All operator-selection methods (`2opt`,
-  `random`, `vnd`, `dqn`, `ppo`) share one Gymnasium environment. One iteration
-  selects one operator (`2opt`, `relocate`, or `swap`), evaluates its complete
-  neighborhood, and applies the best move only if it reduces tour length by more
-  than `1e-9`. A non-improving best move is a no-op that still spends the
-  iteration. Episodes last exactly 200 iterations (`terminated=True` at step
-  200, because remaining time is part of the state).
-- **Advanced position selection (`PositionTSPEnv`):** Kept separate from the
-  operator-selection hypotheses because one iteration selects both an operator
-  and tour positions `(first, second)`, evaluating **1 candidate move** instead
-  of scanning a full $O(n^2)$ neighborhood. It shares the exact same move gain
-  and `1e-9` improvement threshold (`no-op` on non-improving moves), masks only
-  structurally invalid moves and already-failed moves on the unchanged tour, and
-  compares `MaskablePPO` (`PairwisePositionPolicy`) against a matching 5-seed
-  single-move random control (`position_random`).
+The [report](report/report.pdf) describes the method and analysis in full; the
+[slides](presentation/slide_deck.pdf) summarize it.
 
-The full report (LaTeX + compiled PDF) covering baselines, 5-seed Random,
-DQN, PPO, and Position-PPO is in [report/report.pdf](report/report.pdf)
-([report/report.tex](report/report.tex), built with XeLaTeX). The slides
-(Beamer) are in [presentation/slide_deck.pdf](presentation/slide_deck.pdf)
-([presentation/slide_deck.tex](presentation/slide_deck.tex), built with
-pdfLaTeX).
+## Results
 
-Authors: Mohamed El Amine Kherroubi, Mounir Sofiane Mostefai, and Ouail Chabane.
+Mean gap to the OR-Tools tour after 200 iterations (%), on 100 held-out test
+instances per size. DQN, PPO and Random are averaged over 5 seeds per instance.
+
+| Method                                 | 20 cities | 35 cities | 50 cities |
+| -------------------------------------- | --------: | --------: | --------: |
+| 2-opt (best improvement)               |      1.22 |      2.60 |      3.34 |
+| Random operator                        |      0.95 |      2.50 |      2.94 |
+| VND (2-opt, then relocate, then swap)  |  **0.63** |  **1.82** |  **2.67** |
+| DQN                                    |      0.68 |      1.90 |      2.70 |
+| PPO                                    |      1.07 |      2.83 |      3.11 |
+
+- DQN ends below 2-opt at every size, by 0.53, 0.70 and 0.64 percentage points
+  on average, and the 95% paired bootstrap interval of the difference is below
+  zero each time. It also beats the random control at 20 and 35 cities; at 50
+  cities the interval includes zero.
+- DQN ends up close to VND: 81% of the moves it applies are 2-opt moves and
+  18% are relocate moves, mostly 2-opt first, then relocate. VND itself, which
+  needs no training, is slightly better than DQN at every size; the difference
+  is significant at 20 and 35 cities.
+- PPO, trained for the same 100,000 steps, is unstable: its results depend
+  strongly on the seed, and it is not significantly better than 2-opt or the
+  random control at any size.
+- For 2-opt, VND and Random the 200-iteration budget does not bind: they stop
+  improving by iteration 19, 25 and 52 at the latest. For them, the comparison
+  measures which local optimum is reached, not how fast.
+- In an extension where the agent also chooses the positions of the move, each
+  iteration evaluates one candidate move instead of a whole neighborhood. There,
+  a MaskablePPO policy beats a random valid-move control by 6.3 to 13.7 points.
+  It remains behind 2-opt at every size (1.69, 4.61 and 7.00%), but evaluates
+  200 moves per episode instead of 34,000 to 235,000.
+
+OR-Tools runs guided local search with a limit of 1,000 solutions, so its tour
+is a strong reference, not a proven optimum; some per-instance gaps are
+negative.
+
+## Method
+
+- **Environment** (`tsp_rl/environment.py`): one Gymnasium environment,
+  `TSPEnv`, is shared by training, evaluation and the baselines. At each step
+  the agent picks an operator; the environment scans that operator's whole
+  neighborhood and applies the best move only if it shortens the tour by more
+  than 1e-9. Otherwise the step changes nothing but still uses an iteration.
+  Episodes start from the nearest-neighbor tour built from city 0 and end after
+  exactly 200 steps.
+- **State**: 8 features: the tour length relative to the starting length, each
+  operator's last gain and its total gain over the last 10 steps (both relative
+  to the starting length), and the fraction of the budget left.
+- **Reward**: the decrease in tour length, with a discount of 1, so the return
+  equals the total improvement over the episode. Because the remaining budget
+  is part of the state, the last step is marked `terminated`, not `truncated`.
+- **Agents**: DQN and PPO from Stable-Baselines3, 100,000 training steps per
+  seed, 5 seeds. For each seed we keep the checkpoint with the lowest gap on 30
+  validation instances. PPO's entropy coefficient (0.01) was also chosen on
+  validation; with 0, a pilot run on one seed always picked 2-opt.
+- **Baselines**: 2-opt (always 2-opt), Random (uniform choice among the three
+  operators, 5 seeds) and VND (2-opt until it fails, then relocate, then swap,
+  returning to 2-opt after any improvement).
+- **Evaluation**: 300 test instances, 100 each with 20, 35 and 50 cities, drawn
+  from seeds disjoint from training and validation and used only for the final
+  evaluation. Per-instance gaps are averaged over seeds and compared with a
+  paired bootstrap (10,000 resamples). A hypothesis counts as supported only if
+  the whole 95% interval is below zero.
+- **Position-selection extension** (`tsp_rl/position_env.py`,
+  `tsp_rl/position_policy.py`): an action is a triple (operator, i, j), with
+  4,850 actions for up to 50 cities. A mask removes moves that are invalid for
+  the current size and moves already rejected on the unchanged tour. The policy
+  scores each pair of positions with an operator-specific bilinear form plus the
+  distance between the two cities, and is trained with MaskablePPO from
+  sb3-contrib.
+
+All seeds and hyperparameters are in `configs/experiment.toml`.
+
+## Repository layout
+
+```
+configs/experiment.toml   seeds, budget and hyperparameters
+tsp_rl/                   instances, operators, environments, baselines, OR-Tools reference, position policy
+scripts/                  training, evaluation, and generation of tables and figures
+tests/                    pytest suite; operators are checked against brute-force enumeration
+results/models/           selected checkpoints and per-seed training summaries
+results/test_*.csv        test logs, one row per instance and iteration
+results/report_assets/    summary tables and figures used by the report and slides
+report/                   report, PDF and LaTeX source (XeLaTeX)
+presentation/             slides, PDF and LaTeX source (pdfLaTeX)
+```
 
 ## Setup
 
-Use Python 3.11 or newer on a CPU laptop. From the repository root:
+Python 3.11 or newer is required. Everything runs on a CPU.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 pytest -q
-ruff check .
-ruff format --check .
 ```
 
-Dependencies are pinned in `requirements.txt` (including `sb3-contrib==2.3.0`
-for `MaskablePPO`). On Linux x86-64, this installs the CPU-only PyTorch wheel;
-no GPU is needed.
+Dependencies are pinned in `requirements.txt`; on Linux x86-64 this installs
+the CPU-only build of PyTorch.
 
-## Reproduce the experiment
+## Reproducing the results
 
-All seeds, the 200-step budget, validation frequency, agent hyperparameters, and
-OR-Tools solution limit are in `configs/experiment.toml`. Instance seeds are
-disjoint across training, validation, and test splits; the test split is used
-only for final evaluation. Scripts run from the repository root:
+Run from the repository root:
 
 ```bash
-# Short validation pilot for baseline behavior and runtime
-python -m scripts.evaluate --split validation --instances 3 \
-  --output results/validation_pilot.csv \
-  --pilot-summary results/validation_pilot_summary.csv
-
-# Deterministic baselines (2opt, vnd, and single-seed legacy random)
+# Baselines on the test set (2-opt, VND and a single-seed Random run)
 python -m scripts.evaluate --split test --output results/test_baselines.csv
 
-# 5-seed Random control for symmetric variance with 5-seed RL agents
+# Random control over 5 seeds
 python -m scripts.evaluate --split test --methods random \
-  --eval-seeds 101 202 303 404 505 \
-  --output results/test_random_5seeds.csv
+  --eval-seeds 101 202 303 404 505 --output results/test_random_5seeds.csv
 
-# Train one configured seed for DQN, PPO, or Position-PPO (repeat for 101 202 303 404 505)
-python -m scripts.train --seed 101
-python -m scripts.train --agent ppo --seed 101
-python -m scripts.train --agent position_ppo --seed 101
+# Train each agent and evaluate the selected checkpoint
+for seed in 101 202 303 404 505; do
+  for agent in dqn ppo position_ppo; do
+    python -m scripts.train --agent "$agent" --seed "$seed"
+    python -m scripts.evaluate --split test --methods "$agent" \
+      --model "results/models/${agent}_seed_${seed}.zip" --training-seed "$seed" \
+      --output "results/test_${agent}_seed_${seed}.csv"
+  done
+done
 
-# Evaluate selected checkpoints on the held-out test instances (repeat for 101 202 303 404 505)
-python -m scripts.evaluate --split test --methods dqn \
-  --model results/models/dqn_seed_101.zip --training-seed 101 \
-  --output results/test_dqn_seed_101.csv
-python -m scripts.evaluate --split test --methods ppo \
-  --model results/models/ppo_seed_101.zip --training-seed 101 \
-  --output results/test_ppo_seed_101.csv
-python -m scripts.evaluate --split test --methods position_ppo \
-  --model results/models/position_ppo_seed_101.zip --training-seed 101 \
-  --output results/test_position_ppo_seed_101.csv
-
-# 5-seed single-move random control for the position-selection extension
+# Random control for the position-selection extension
 python -m scripts.evaluate --split test --methods position_random \
-  --eval-seeds 101 202 303 404 505 \
-  --output results/test_position_random_5seeds.csv
+  --eval-seeds 101 202 303 404 505 --output results/test_position_random_5seeds.csv
 
-# Regenerate every table and figure in results/report_assets/ from saved test CSVs
+# Tables and figures in results/report_assets/
 python -m scripts.make_report_assets results/test_*.csv
 ```
 
-The configured training seeds are `101`, `202`, `303`, `404`, and `505`.
-Selected checkpoints, per-seed training summaries, held-out test CSVs, and
-generated report assets are saved in `results/`. Per-step validation logs
-(`results/models/*_validation.csv`), the OR-Tools reference cache
-(`results/references.csv`), and pilot diagnostic CSVs are ignored by git.
+When both the single-seed and the 5-seed Random runs are present,
+`make_report_assets` uses the 5-seed run.
 
-Measured CPU timings (laptop, no GPU):
-- Full baseline OR-Tools reference solving + evaluation: ~14.5 minutes (most of
-  which builds the cached `results/references.csv`); later 5-seed `random`
-  evaluation took ~75 seconds.
-- DQN: ~63–76 seconds combined training + validation per seed;
-  ~13–19 seconds per seed on test evaluation.
-- PPO: ~57–92 seconds pure training (+ ~17–24 seconds validation) per seed;
-  ~19 seconds per seed on test evaluation.
-- Position-PPO (`max_size=50`): ~384–501 seconds pure training (+ ~21–22 seconds
-  validation) per seed; ~44 seconds per seed on test evaluation.
-- `make_report_assets`: ~12 seconds to regenerate all 12 CSV summaries and 9 PNG figures.
+On our laptop, with one CPU thread, training took on average about 73 seconds
+per seed for DQN, 86 seconds for PPO and 7 minutes for the position-selection
+agent, validation included. The first test evaluation took about 15 minutes,
+most of it spent solving the OR-Tools reference tours, which are then cached in
+`results/references.csv` (not tracked).
 
-`evaluate.py` writes one row per instance and iteration with the coordinate
-hash, starting and current (or best-seen) tour length, gap to OR-Tools,
-candidate moves evaluated, cumulative candidate moves, elapsed episode time,
-operator, and whether a move was applied. `make_report_assets.py` validates
-instance identity and episode completeness, prefers multi-seed `random` runs
-over legacy single-seed `random` rows when both are present, and keeps the
-position-selection suite separate from operator-selection hypothesis tests.
+## Limitations
 
-## Decisions
+- Instances are uniform random points with at most 50 cities, always started
+  from the same nearest-neighbor tour. We did not test clustered instances,
+  TSPLIB or larger sizes.
+- Only improving moves are applied and there is no perturbation step, so every
+  method that scans whole neighborhoods reaches its first local optimum long
+  before the budget runs out, and stays there.
+- The training budget is small (100,000 steps per seed) so that everything runs
+  on a laptop. PPO's instability is only established at this budget.
 
-### Core protocol
+## Authors
 
-- **Main comparison:** RL operator selection (`dqn`, `ppo`) versus
-  best-improvement `2opt`, using identical instances, nearest-neighbor starts
-  from city 0 (index-order ties), and 200 iterations. `random` is the control
-  and `vnd` is an extra classical baseline.
-- **Operators:** `2opt`, `relocate`, and `swap`. Ties use first index order
-  (`TIE_TOLERANCE = 1e-12`). Each operator-selection action scans one complete
-  neighborhood and applies its best move only if gain exceeds `1e-9`.
-- **State (`TSPEnv`):** 8 normalized features — `length / initial_length`,
-  each operator's last gain `/ initial_length`, each operator's gain over the
-  last 10 steps `/ initial_length`, and `(budget - steps) / budget`.
-- **Reward & horizon:** unscaled reduction in tour length, discount `gamma = 1.0`,
-  and `terminated=True, truncated=False` at step 200 (no `TimeLimit` wrapper).
-- **Instances:** uniform points in `[0, 1]²`. Training draws city counts
-  uniformly from 20 through 50; validation uses 10 fixed instances each at
-  20, 35, and 50 (`validation_seed = 41001`); test uses 100 fixed instances each
-  at 20, 35, and 50 (`test_seed = 82001`).
-- **OR-Tools reference:** routing solver with `PATH_CHEAPEST_ARC` followed by
-  `GUIDED_LOCAL_SEARCH`, integer distances `rint(d * 1e6)`, and
-  `solution_limit = 1000` (no time limit). Gaps use exact float tour length;
-  negative gaps are retained.
-- **Hypothesis decision rule:** per-instance gaps are averaged over the 5
-  training seeds, then compared via 10,000-sample paired bootstrap 95% CIs on
-  `(agent - baseline)` per city size. Supported only if the entire CI < 0.
-- **Timing & work:** training time is reported separately from median
-  single-thread CPU wall time per 200-step episode and mean evaluated moves.
+Mohamed El Amine Kherroubi, Mounir Sofiane Mostefai and Ouail Chabane.
 
-### Extensions
+## License
 
-- **Coordinate validation:** `TSPEnv.reset()` rejects non-finite coordinates.
-- **5-seed Random control:** deterministic `2opt`/`vnd` runs are in
-  `results/test_baselines.csv`; 5-seed `random` (`101..505`) is in
-  `results/test_random_5seeds.csv` so H2 matches 5-seed RL variance.
-- **Pure training vs. validation timing:** PPO and Position-PPO separate pure
-  training seconds from validation-callback seconds in `*_summary.csv`;
-  DQN summaries record combined training + validation seconds.
-- **PPO configuration & validation tuning:** uses identical `TSPEnv`, 5 seeds,
-  and `100,000` steps with SB3 `PPO` defaults except `gamma = 1.0`,
-  episode-aligned `n_steps = 2000`, `batch_size = 100`, and validation-tuned
-  `ent_coef = 0.01` (with `ent_coef = 0.0`, the seed-101 pilot collapsed to
-  `always 2opt` at `2.872%`; `0.01` preserved switching at `2.326%`). Validation
-  runs strictly post-`train()` on rollout start and training end.
-- **Advanced position-selection extension (`PositionTSPEnv` + `PairwisePositionPolicy`):**
-  supports sizes `20..50` padded to `max_size = 50` using `sb3-contrib`
-  `MaskablePPO`, masking only structurally invalid moves and already-failed
-  moves on the unchanged tour (never non-improving moves, which would scan the
-  neighborhood). Non-improving moves are rejected (`accept_non_improving = false`,
-  no-op) because accepting random worsening moves degraded `PositionRandom` on
-  validation from `13.477%` (`13.878%` without repeat-masking) to `17.837%`.
-  Observation encodes tour-ordered `(x, y, prev_edge, next_edge, valid)` per slot
-  plus `[L/L_0, best_L/L_0, (200-t)/200]`; `PairwisePositionPolicy` scores
-  candidate `(op, i, j)` pairs via node-pair projections plus `cdist` edge
-  distances (achieving `4.342%` on seed-101 validation vs. `17.803%` for flat
-  `MlpPolicy`).
-
-## Pilot observations (validation only)
-
-- **Baseline pilot (3 validation instances/size):** all 27 episodes reached
-  local optima by step 24 (`2opt`: 4–16, `random`: 5–24, `vnd`: 6–18), warning
-  that the 200-step budget does not bind on operator selection and early
-  iterations capture speed differences.
-- **DQN seed-101 pilot (`100k` steps):** checkpoint at step `90,000` achieved
-  `2.272%` mean validation gap (`62.8s` combined training + validation).
-- **PPO seed-101 pilots (`100k` steps):** `ent_coef = 0.0` collapsed to constant
-  `2opt` (`2.872%`, `92.1s` train / `28.0s` val); validation-tuned
-  `ent_coef = 0.01` selected step `30,000` at `2.326%` (`91.5s` train / `24.4s` val).
-- **Position-selection validation pilots:** with `accept_non_improving = false`
-  and failed-move masking, `PositionRandom` reached `13.477%` across the 30
-  validation instances; 50k-step `MlpPolicy` scored `17.803%` (`137.0s`), whereas
-  50k-step `PairwisePositionPolicy` scored `5.407%` (`218.9s`), and the full
-  100k-step `seed=101` `Position-PPO` pilot selected step `80,000` at `4.342%`
-  (`500.6s` train / `22.0s` val).
+MIT. See [LICENSE](LICENSE).
